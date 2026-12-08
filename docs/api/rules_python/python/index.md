@@ -31,6 +31,22 @@ rule.
 ::::
 :::
 
+:::{bzl:target} venv_planner_toolchain_type
+
+Identifier for the optional exec-platform toolchain type that plans build-time
+venv layouts for dependencies providing {obj}`VenvSymlinkKind.MANIFEST` entries.
+
+It is typically implemented by the {obj}`py_venv_planner_toolchain` rule.
+:::
+
+:::{bzl:target} launcher_toolchain_type
+
+Identifier for the optional target-platform toolchain type that customizes how
+Python executables launch.
+
+It is typically implemented by the {obj}`py_launcher_toolchain` rule.
+:::
+
 :::{bzl:target} current_py_toolchain
 
 Helper target to resolve to the consumer's current Python toolchain. This target

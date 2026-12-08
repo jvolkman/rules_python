@@ -81,6 +81,16 @@ RESOLVE_PYTHON_BINARY_AT_RUNTIME = "%resolve_python_binary_at_runtime%" == "1"
 # venv-relative path to the site-packages
 # e.g. lib/python3.12t/site-packages
 VENV_REL_SITE_PACKAGES = "%venv_rel_site_packages%"
+_VENV_PLAN_PATH_SENTINEL = "%venv" + "_plan_path%"
+_VENV_PLAN_PATH_RAW = "%venv_plan_path%"
+VENV_PLAN_PATH = (
+    "" if _VENV_PLAN_PATH_RAW == _VENV_PLAN_PATH_SENTINEL else _VENV_PLAN_PATH_RAW
+)
+_VENV_LAUNCHER_SENTINEL = "%venv" + "_launcher%"
+_VENV_LAUNCHER_RAW = "%venv_launcher%"
+VENV_LAUNCHER = (
+    "" if _VENV_LAUNCHER_RAW == _VENV_LAUNCHER_SENTINEL else _VENV_LAUNCHER_RAW
+)
 
 WORKSPACE_NAME = "%workspace_name%"
 
@@ -632,7 +642,27 @@ def execute_file(python_program, main_filename, args, env, runfiles_root,
   #   can't execv because we need control to return here. This only
   #   happens for targets built in the host config.
   #
-  if not (IS_WINDOWS or workspace or delete_dirs):
+  if VENV_LAUNCHER and PYTHON_BINARY and "/" in PYTHON_BINARY:
+    launcher_exe = join(runfiles_root, os.path.normpath(VENV_LAUNCHER))
+    plan_arg = (
+        join(runfiles_root, os.path.normpath(VENV_PLAN_PATH))
+        if VENV_PLAN_PATH
+        else ""
+    )
+    venv_root = dirname(dirname(python_program))
+    py_base = os.path.basename(python_program)
+    launcher_argv = [
+        launcher_exe,
+        plan_arg,
+        venv_root,
+        runfiles_root,
+        py_base,
+        "--",
+    ] + argv[1:]
+    if not (IS_WINDOWS or workspace or delete_dirs):
+      _run_execv(launcher_exe, launcher_argv, env)
+    argv = launcher_argv
+  elif not (IS_WINDOWS or workspace or delete_dirs):
     _run_execv(python_program, argv, env)
 
   print_verbose("run: subproc: environ:", mapping=os.environ)

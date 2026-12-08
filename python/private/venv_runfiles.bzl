@@ -57,7 +57,24 @@ def create_venv_app_files(ctx, deps, venv_dir_map):
         ],
     ).to_list()
 
-    link_map = build_link_map(ctx, entries)
+    static_entries = []
+    manifest_entries = []
+    manifest_files_depsets = []
+    manifest_version_by_pkg = {}
+    for entry in entries:
+        if entry.kind == VenvSymlinkKind.MANIFEST:
+            if entry.package:
+                prev = manifest_version_by_pkg.get(entry.package)
+                if prev == None:
+                    manifest_version_by_pkg[entry.package] = entry.version
+                elif prev != entry.version:
+                    continue
+            manifest_entries.append(entry)
+            manifest_files_depsets.append(entry.files)
+        else:
+            static_entries.append(entry)
+
+    link_map = build_link_map(ctx, static_entries)
     venv_files = []
     runfiles_symlinks = {}
     explicit_symlinks = []
@@ -123,6 +140,8 @@ def create_venv_app_files(ctx, deps, venv_dir_map):
         venv_files = venv_files,
         runfiles_symlinks = runfiles_symlinks,
         explicit_symlinks = depset(explicit_symlinks),
+        manifest_entries = manifest_entries,
+        manifest_files = depset(transitive = manifest_files_depsets),
     )
 
 # Visible for testing
@@ -151,6 +170,8 @@ def build_link_map(ctx, entries, return_conflicts = False, _fail = fail):
 
     # Group by path kind and reduce to a single package's version of entries
     for entry in entries:
+        if entry.kind == VenvSymlinkKind.MANIFEST:
+            continue
         entries_by_kind.setdefault(entry.kind, [])
         if not entry.package:
             entries_by_kind[entry.kind].append(entry)

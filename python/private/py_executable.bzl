@@ -67,6 +67,7 @@ load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_executable_info.bzl", "PyExecutableInfo")
 load(":py_info.bzl", "PyInfo", "VenvSymlinkKind")
 load(":py_internal.bzl", "py_internal")
+load(":py_interpreter_program.bzl", "PyInterpreterProgramInfo")
 load(":reexports.bzl", "BuiltinPyInfo", "BuiltinPyRuntimeInfo")
 load(":rule_builders.bzl", "ruleb")
 load(":sentinel_impl.bzl", "SentinelInfo")
@@ -75,7 +76,9 @@ load(
     "CC_TOOLCHAIN_TYPE",
     "EXEC_TOOLS_TOOLCHAIN_TYPE",
     "LAUNCHER_MAKER_TOOLCHAIN_TYPE",
+    "LAUNCHER_TOOLCHAIN_TYPE",
     "SHRUBBERY_TOOLCHAIN_TYPE",
+    "VENV_PLANNER_TOOLCHAIN_TYPE",
     TOOLCHAIN_TYPE = "TARGET_TOOLCHAIN_TYPE",
 )
 load(":transition_labels.bzl", "TRANSITION_LABELS")
@@ -467,9 +470,48 @@ WARNING: Target: {}
     #    it implicitly assumes one of the above is located next to it, and
     #    that --build_python_zip defaults to true for Windows.
 
+    launcher_tc = ctx.toolchains[LAUNCHER_TOOLCHAIN_TYPE]
+    launcher_info = launcher_tc.launcher_info if launcher_tc else None
+    has_custom_launcher = (
+        launcher_info != None and launcher_info.launcher != None
+    )
+
+    if venv and venv.venv_plan and not has_custom_launcher:
+        fail(
+            ("Target {} has VenvSymlinkKind.MANIFEST dependencies, which " +
+             "requires registering a {} toolchain.").format(
+                ctx.label,
+                LAUNCHER_TOOLCHAIN_TYPE,
+            ),
+        )
+
+    use_custom_stage1_launcher = (
+        has_custom_launcher and
+        launcher_info.mode == "stage1" and
+        not build_zip_enabled
+    )
+    use_pre_exec_launcher = (
+        has_custom_launcher and
+        launcher_info.mode == "pre_exec" and
+        ((venv and venv.venv_plan != None) or launcher_info.always_run)
+    )
+
     should_create_executable_zip = False
     bootstrap_output = None
-    if not is_windows:
+    if use_custom_stage1_launcher:
+        custom_launch = _create_custom_stage1_launcher(
+            ctx,
+            output = executable,
+            base_executable_name = base_executable_name,
+            launcher_info = launcher_info,
+            stage2_bootstrap = stage2_bootstrap,
+            main_py = main_py,
+            runtime_details = runtime_details,
+            venv = venv,
+        )
+        extra_default_outputs.extend(custom_launch.extra_default_outputs)
+        extra_runfiles = extra_runfiles.merge(custom_launch.runfiles)
+    elif not is_windows:
         if build_zip_enabled:
             should_create_executable_zip = True
         else:
@@ -490,7 +532,20 @@ WARNING: Target: {}
         # itself, so add it to the default outputs.
         extra_default_outputs.append(bootstrap_output)
 
-    if should_create_executable_zip:
+    pre_exec_launcher_exe = None
+    if use_pre_exec_launcher:
+        pre_exec_launcher_exe = _resolve_launcher_executable(
+            launcher_info.launcher,
+        )
+        extra_runfiles = extra_runfiles.merge(
+            ctx.runfiles(files = [pre_exec_launcher_exe]).merge(
+                launcher_info.launcher[DefaultInfo].default_runfiles,
+            ),
+        )
+
+    if use_custom_stage1_launcher:
+        pass
+    elif should_create_executable_zip:
         if bootstrap_output != None:
             fail("Should not occur: bootstrap_output should not be used " +
                  "when creating an executable zip")
@@ -512,6 +567,7 @@ WARNING: Target: {}
             imports = imports,
             main_py = main_py,
             venv = venv,
+            pre_exec_launcher = pre_exec_launcher_exe,
         )
     else:
         # Otherwise, this should be the Windows case of launcher + zip.
@@ -535,13 +591,22 @@ WARNING: Target: {}
     # added to the zipped files.
     if venv and venv.interpreter_runfiles:
         extra_runfiles = extra_runfiles.merge(venv.interpreter_runfiles)
+
+    output_groups = {"python_zip_file": depset([zip_file])}
+    if venv and venv.venv_plan:
+        output_groups["python_venv_plan"] = depset([venv.venv_plan])
+    if venv and venv.venv_symlinks_tar:
+        output_groups["python_venv_symlinks_tar"] = depset(
+            [venv.venv_symlinks_tar],
+        )
+
     return struct(
         # depset[File] of additional files that should be included as default
         # outputs.
         extra_default_outputs = depset(extra_default_outputs),
         # dict[str, depset[File]]; additional output groups that should be
         # returned.
-        output_groups = {"python_zip_file": depset([zip_file])},
+        output_groups = output_groups,
         # runfiles; additional runfiles to include.
         extra_runfiles = extra_runfiles,
         # File|None; the stage2 bootstrap file, if any
@@ -663,7 +728,94 @@ def _create_venv(
         venv_dir_map = venv_dir_map,
     )
 
+    venv_root_rf_path = runfiles_root_path(
+        ctx,
+        paths.join(
+            py_internal.get_label_repo_runfiles_path(ctx.label),
+            venv_ctx_rel_root,
+        ),
+    )
+
+    venv_plan = None
+    venv_symlinks_tar = None
+    if venv_app_files.manifest_entries:
+        planner_tc = ctx.toolchains[VENV_PLANNER_TOOLCHAIN_TYPE]
+        planner = planner_tc.venv_planner.planner if planner_tc else None
+        if planner == None:
+            fail(
+                ("Target {} has VenvSymlinkKind.MANIFEST dependencies, which " +
+                 "requires registering a {} toolchain.").format(
+                    ctx.label,
+                    VENV_PLANNER_TOOLCHAIN_TYPE,
+                ),
+            )
+
+        manifest_inputs = []
+        plan_args = ctx.actions.args()
+        plan_args.use_param_file("@%s", use_always = True)
+        plan_args.set_param_file_format("multiline")
+        plan_args.add("--site-packages-rel", venv_details.site_packages)
+        plan_args.add("--venv-runfiles-root", venv_root_rf_path)
+
+        venv_plan = ctx.actions.declare_file(
+            "{}/_bazel_venv_plan".format(site_packages),
+        )
+        venv_symlinks_tar = ctx.actions.declare_file(
+            "_{}.venv_symlinks.tar".format(output_prefix.lstrip("_")),
+        )
+        plan_args.add("--plan-output", venv_plan)
+
+        for entry in venv_app_files.manifest_entries:
+            if entry.link_to_file == None or not entry.link_to_path:
+                fail(
+                    ("VenvSymlinkKind.MANIFEST entry requires both " +
+                     "`link_to_file` (manifest File) and `link_to_path` " +
+                     "(package runfiles root), got: {}").format(entry),
+                )
+            manifest_inputs.append(entry.link_to_file)
+            plan_args.add(
+                "--entry={}|{}|{}|{}".format(
+                    entry.link_to_path,
+                    entry.package or "",
+                    entry.version or "",
+                    entry.link_to_file.path,
+                ),
+            )
+
+        planner_toolchain = (
+            None if PyInterpreterProgramInfo in planner else (
+                VENV_PLANNER_TOOLCHAIN_TYPE
+            )
+        )
+        actions_run(
+            ctx,
+            executable = planner,
+            toolchain = planner_toolchain,
+            arguments = [plan_args],
+            inputs = depset(manifest_inputs),
+            outputs = [venv_plan],
+            mnemonic = "PyMakeVenvPlan",
+            progress_message = "Planning venv symlinks for %{label}",
+        )
+
+        tar_args = ctx.actions.args()
+        tar_args.add("--from-plan", venv_plan)
+        tar_args.add("--venv-runfiles-root", venv_root_rf_path)
+        tar_args.add("--tar-output", venv_symlinks_tar)
+        actions_run(
+            ctx,
+            executable = planner,
+            toolchain = planner_toolchain,
+            arguments = [tar_args],
+            inputs = depset([venv_plan]),
+            outputs = [venv_symlinks_tar],
+            mnemonic = "PyMakeVenvTar",
+            progress_message = "Building venv symlinks tar for %{label}",
+        )
+
     files_without_interpreter = [pth, site_init] + venv_app_files.venv_files
+    if venv_plan:
+        files_without_interpreter.append(venv_plan)
     if venv_details.pyvenv_cfg:
         files_without_interpreter.append(venv_details.pyvenv_cfg)
 
@@ -685,19 +837,18 @@ def _create_venv(
         # string; venv-relative path to the site-packages directory.
         venv_site_packages = venv_details.site_packages,
         # string; runfiles-root relative path to venv root.
-        venv_root = runfiles_root_path(
-            ctx,
-            paths.join(
-                py_internal.get_label_repo_runfiles_path(ctx.label),
-                venv_ctx_rel_root,
-            ),
-        ),
+        venv_root = venv_root_rf_path,
+        # File or None; planned venv manifest produced by PyMakeVenvPlan.
+        venv_plan = venv_plan,
+        # File or None; lazy tar layer produced by PyMakeVenvTar.
+        venv_symlinks_tar = venv_symlinks_tar,
         # venv files for user library dependencies (files that are specific
         # to the executable bootstrap and python runtime aren't here).
         # `root_symlinks` should be used, otherwise, with symlinks files always go
         # to `_main` prefix, and binaries from non-root module become broken.
         lib_runfiles = ctx.runfiles(
             root_symlinks = venv_app_files.runfiles_symlinks,
+            transitive_files = venv_app_files.manifest_files,
         ),
         lib_symlinks = venv_app_files.explicit_symlinks,
     )
@@ -1050,6 +1201,134 @@ def _create_stage2_bootstrap(
     )
     return output
 
+def _resolve_launcher_executable(target):
+    exe = target[DefaultInfo].files_to_run.executable
+    if exe != None:
+        return exe
+    files = target[DefaultInfo].files.to_list()
+    if len(files) != 1:
+        fail(
+            ("py_launcher_toolchain.launcher must be an executable or " +
+             "single-file target, got {} with {} files").format(
+                target.label,
+                len(files),
+            ),
+        )
+    return files[0]
+
+def _create_custom_stage1_launcher(
+        ctx,
+        *,
+        output,
+        base_executable_name,
+        launcher_info,
+        stage2_bootstrap,
+        main_py,
+        runtime_details,
+        venv):
+    """Creates a custom stage-1 launcher replacing the shell/Python stub."""
+    runtime = runtime_details.effective_runtime
+    if venv and venv.interpreter:
+        python_binary_path = runfiles_root_path(
+            ctx,
+            venv.interpreter.short_path,
+        )
+    elif venv:
+        python_binary_path = ""
+    else:
+        python_binary_path = runtime_details.executable_interpreter_path
+
+    python_binary_actual = venv.interpreter_actual_path if venv else ""
+    if getattr(runtime, "supports_build_time_venv", False):
+        resolve_python_binary_at_runtime = "0"
+    else:
+        resolve_python_binary_at_runtime = "1"
+
+    stage2_rf = (
+        runfiles_root_path(ctx, stage2_bootstrap.short_path) if stage2_bootstrap else ""
+    )
+    main_rf = (
+        runfiles_root_path(ctx, main_py.short_path) if (main_py and not stage2_bootstrap) else ""
+    )
+    venv_plan_rf = (
+        runfiles_root_path(ctx, venv.venv_plan.short_path) if (venv and venv.venv_plan) else ""
+    )
+    launch_lines = [
+        "workspace_name={}".format(ctx.workspace_name),
+        "target={}".format(ctx.label),
+        "stage2_bootstrap={}".format(stage2_rf),
+        "main={}".format(main_rf),
+        "python_binary={}".format(python_binary_path),
+        "python_binary_actual={}".format(python_binary_actual),
+        "venv_root={}".format(venv.venv_root if venv else ""),
+        "venv_rel_site_packages={}".format(
+            venv.venv_site_packages if venv else "",
+        ),
+        "venv_plan={}".format(venv_plan_rf),
+        "recreate_venv_at_runtime={}".format(
+            str(int(venv.recreate_venv_at_runtime)) if venv else "0",
+        ),
+        "resolve_python_binary_at_runtime={}".format(
+            resolve_python_binary_at_runtime,
+        ),
+        "symlink_runfiles_enabled={}".format(
+            "1" if py_internal.runfiles_enabled(ctx) else "0",
+        ),
+    ]
+    for arg in ctx.attr.interpreter_args:
+        launch_lines.append("interpreter_arg={}".format(arg))
+
+    launcher_exe = _resolve_launcher_executable(launcher_info.launcher)
+    launcher_runfiles = launcher_info.launcher[DefaultInfo].default_runfiles
+
+    if launcher_info.launcher_maker != None:
+        launch_info_file = ctx.actions.declare_file(
+            "_{}.launch_info".format(base_executable_name),
+            sibling = output,
+        )
+        ctx.actions.write(launch_info_file, "\n".join(launch_lines) + "\n")
+        maker = launcher_info.launcher_maker
+        maker_args = ctx.actions.args()
+        maker_args.add(launcher_exe)
+        maker_args.add(launch_info_file)
+        maker_args.add(output)
+        maker_toolchain = (
+            None if PyInterpreterProgramInfo in maker else (
+                LAUNCHER_TOOLCHAIN_TYPE
+            )
+        )
+        actions_run(
+            ctx,
+            executable = maker,
+            toolchain = maker_toolchain,
+            arguments = [maker_args],
+            inputs = [launcher_exe, launch_info_file],
+            outputs = [output],
+            mnemonic = "PyBuildLauncher",
+            progress_message = "Creating custom launcher for %{label}",
+        )
+        return struct(
+            extra_default_outputs = [],
+            runfiles = launcher_runfiles,
+        )
+
+    launch_info_file = ctx.actions.declare_file(
+        output.basename + ".launch_info",
+        sibling = output,
+    )
+    ctx.actions.write(launch_info_file, "\n".join(launch_lines) + "\n")
+    ctx.actions.symlink(
+        output = output,
+        target_file = launcher_exe,
+        is_executable = True,
+    )
+    return struct(
+        extra_default_outputs = [launch_info_file],
+        runfiles = ctx.runfiles(
+            files = [launcher_exe, launch_info_file],
+        ).merge(launcher_runfiles),
+    )
+
 def _create_stage1_bootstrap(
         ctx,
         *,
@@ -1059,7 +1338,8 @@ def _create_stage1_bootstrap(
         imports = None,
         is_for_zip,
         runtime_details,
-        venv = None):
+        venv = None,
+        pre_exec_launcher = None):
     """Create a legacy bootstrap script that is written in Python."""
     runtime = runtime_details.effective_runtime
 
@@ -1089,6 +1369,12 @@ def _create_stage1_bootstrap(
         "%recreate_venv_at_runtime%": str(int(venv.recreate_venv_at_runtime)) if venv else "0",
         "%resolve_python_binary_at_runtime%": resolve_python_binary_at_runtime,
         "%target%": str(ctx.label),
+        "%venv_launcher%": (
+            runfiles_root_path(ctx, pre_exec_launcher.short_path) if pre_exec_launcher else ""
+        ),
+        "%venv_plan_path%": (
+            runfiles_root_path(ctx, venv.venv_plan.short_path) if (venv and venv.venv_plan) else ""
+        ),
         "%venv_rel_site_packages%": venv.venv_site_packages if venv else "",
         "%workspace_name%": ctx.workspace_name,
     }
@@ -2418,6 +2704,8 @@ def create_executable_rule_builder(implementation, **kwargs):
             ruleb.ToolchainType(EXEC_TOOLS_TOOLCHAIN_TYPE, mandatory = False),
             ruleb.ToolchainType(CC_TOOLCHAIN_TYPE, mandatory = False),
             ruleb.ToolchainType(SHRUBBERY_TOOLCHAIN_TYPE, mandatory = False),
+            ruleb.ToolchainType(VENV_PLANNER_TOOLCHAIN_TYPE, mandatory = False),
+            ruleb.ToolchainType(LAUNCHER_TOOLCHAIN_TYPE, mandatory = False),
         ] + ([ruleb.ToolchainType(LAUNCHER_MAKER_TOOLCHAIN_TYPE)] if rp_config.bazel_9_or_later else []),
         cfg = dict(
             implementation = _transition_executable_impl,

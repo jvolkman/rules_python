@@ -91,6 +91,13 @@ def _features_typedef():
     :::{versionadded} 0.38.0
     ::::
 
+    ::::{field} venv_manifest_backend
+    :type: bool
+
+    Whether `VenvSymlinkKind.MANIFEST`, `//python:venv_planner_toolchain_type`,
+    and `//python:launcher_toolchain_type` are supported.
+    ::::
+
     ::::{field} zipapp_rules
     :type: bool
 
@@ -126,11 +133,13 @@ _TARGETS = {
     "//python:py_executable_info": True,
     "//python:py_import": True,
     "//python:py_info": True,
+    "//python:py_launcher_toolchain": True,
     "//python:py_library": True,
     "//python:py_runtime": True,
     "//python:py_runtime_info": True,
     "//python:py_runtime_pair": True,
     "//python:py_test": True,
+    "//python:py_venv_planner_toolchain": True,
     "//python:repositories": True,
     "//python:versions": True,
 }
@@ -146,6 +155,16 @@ _LOADABLE_SYMBOLS = {
         "VenvSymlinkEntry",
         "VenvSymlinkKind",
     ],
+    "//python:py_launcher_toolchain.bzl": [
+        # keep sorted
+        "PyLauncherInfo",
+        "py_launcher_toolchain",
+    ],
+    "//python:py_venv_planner_toolchain.bzl": [
+        # keep sorted
+        "PyVenvPlannerInfo",
+        "py_venv_planner_toolchain",
+    ],
 }
 
 features = struct(
@@ -157,6 +176,7 @@ features = struct(
     py_info_venv_symlinks = True,
     targets = _TARGETS,
     uses_builtin_rules = False,
+    venv_manifest_backend = True,
     version = _VERSION_PRIVATE if "$Format" not in _VERSION_PRIVATE else "",
     zipapp_rules = True,
 )

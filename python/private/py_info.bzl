@@ -43,6 +43,21 @@ def _VenvSymlinkKind_typedef():
 
     Indicates to create paths under the venv's data directory.
     :::
+
+    :::{field} MANIFEST
+    :type: object
+
+    Indicates a build-time package manifest whose venv layout is planned by a
+    registered `//python:venv_planner_toolchain_type` toolchain rather than
+    created as analysis-time symlinks.
+
+    For `MANIFEST` entries:
+    * `link_to_file`: the manifest `File` passed as an input to the planner.
+    * `link_to_path`: runfiles-root-relative path to the package install root.
+    * `files`: backing runfiles (e.g. a wheel directory artifact), staged into
+      runfiles only and never passed to the planner action.
+    * `venv_path`: unused (may be empty).
+    :::
     """
 
 # buildifier: disable=name-conventions
@@ -52,6 +67,7 @@ VenvSymlinkKind = struct(
     LIB = "LIB",
     INCLUDE = "INCLUDE",
     DATA = "DATA",
+    MANIFEST = "MANIFEST",
 )
 
 def _VenvSymlinkEntry_init(**kwargs):

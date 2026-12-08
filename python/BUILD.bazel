@@ -125,6 +125,16 @@ toolchain_type(
     visibility = ["//visibility:public"],
 )
 
+toolchain_type(
+    name = "venv_planner_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+toolchain_type(
+    name = "launcher_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
 # Special target to indicate `None` for label attributes a default value.
 alias(
     name = "none",
@@ -330,6 +340,18 @@ bzl_library(
     name = "py_info",
     srcs = ["py_info.bzl"],
     deps = ["//python/private:py_info"],
+)
+
+bzl_library(
+    name = "py_launcher_toolchain",
+    srcs = ["py_launcher_toolchain.bzl"],
+    deps = ["//python/private:py_launcher_toolchain"],
+)
+
+bzl_library(
+    name = "py_venv_planner_toolchain",
+    srcs = ["py_venv_planner_toolchain.bzl"],
+    deps = ["//python/private:py_venv_planner_toolchain"],
 )
 
 alias(

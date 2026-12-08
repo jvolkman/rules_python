@@ -54,6 +54,9 @@ RESOLVE_PYTHON_BINARY_AT_RUNTIME="%resolve_python_binary_at_runtime%"
 # venv-relative path to the site-packages
 # e.g. lib/python3.12t/site-packages
 VENV_REL_SITE_PACKAGES="%venv_rel_site_packages%"
+# Runfiles-root-relative paths to planned venv manifest and pre-exec launcher
+VENV_PLAN_PATH="%venv_plan_path%"
+VENV_LAUNCHER="%venv_launcher%"
 
 # array of strings
 declare -a INTERPRETER_ARGS_FROM_TARGET=(
@@ -402,15 +405,36 @@ else
   ENV_CMD="/usr/bin/env"
 fi
 
-command=(
-  "$ENV_CMD"
-  "${interpreter_env[@]}"
-  "$python_exe"
-  "${interpreter_args[@]}"
-  "${INTERPRETER_ARGS_FROM_TARGET[@]}"
-  "$stage2_bootstrap"
-  "$@"
-)
+if [[ -n "$VENV_LAUNCHER" && "$python_exe" == */*/* ]]; then
+  _venv_plan_arg=""
+  if [[ -n "$VENV_PLAN_PATH" ]]; then
+    _venv_plan_arg="$RUNFILES_DIR/$VENV_PLAN_PATH"
+  fi
+  command=(
+    "$ENV_CMD"
+    "${interpreter_env[@]}"
+    "$RUNFILES_DIR/$VENV_LAUNCHER"
+    "$_venv_plan_arg"
+    "${python_exe%/*/*}"
+    "$RUNFILES_DIR"
+    "${python_exe##*/}"
+    --
+    "${interpreter_args[@]}"
+    "${INTERPRETER_ARGS_FROM_TARGET[@]}"
+    "$stage2_bootstrap"
+    "$@"
+  )
+else
+  command=(
+    "$ENV_CMD"
+    "${interpreter_env[@]}"
+    "$python_exe"
+    "${interpreter_args[@]}"
+    "${INTERPRETER_ARGS_FROM_TARGET[@]}"
+    "$stage2_bootstrap"
+    "$@"
+  )
+fi
 
 # We use `exec` instead of a child process so that signals sent directly (e.g.
 # using `kill`) to this process (the PID seen by the calling process) are
