@@ -142,6 +142,7 @@ _LOADABLE_SYMBOLS = {
     ],
     "//python:py_info.bzl": [
         # keep sorted
+        "PyBackendDataEntry",
         "PyInfo",
         "VenvSymlinkEntry",
         "VenvSymlinkKind",

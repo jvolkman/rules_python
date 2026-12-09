@@ -16,10 +16,14 @@
 
 load(
     "//python/private:py_info.bzl",
+    _PyBackendDataEntry = "PyBackendDataEntry",
     _PyInfo = "PyInfo",
     _VenvSymlinkEntry = "VenvSymlinkEntry",
     _VenvSymlinkKind = "VenvSymlinkKind",
 )
+
+# buildifier: disable=name-conventions
+PyBackendDataEntry = _PyBackendDataEntry
 
 PyInfo = _PyInfo
 

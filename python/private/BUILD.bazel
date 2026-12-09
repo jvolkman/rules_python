@@ -624,6 +624,7 @@ bzl_library(
     deps = [
         ":builders",
         ":reexports",
+        "@bazel_skylib//lib:types",
     ],
 )
 
