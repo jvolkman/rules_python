@@ -125,6 +125,11 @@ toolchain_type(
     visibility = ["//visibility:public"],
 )
 
+toolchain_type(
+    name = "executable_backend_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
 # Special target to indicate `None` for label attributes a default value.
 alias(
     name = "none",
@@ -300,6 +305,12 @@ alias(
     name = "py_exec_tools_toolchain_bzl",
     actual = ":py_exec_tools_toolchain",
     deprecation = "Use //python:py_exec_tools_toolchain instead",
+)
+
+bzl_library(
+    name = "py_executable_backend_info",
+    srcs = ["py_executable_backend_info.bzl"],
+    deps = ["//python/private:py_executable_backend_info"],
 )
 
 bzl_library(

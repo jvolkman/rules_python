@@ -25,7 +25,7 @@ _WELL_KNOWN_NAMESPACE_PACKAGES = [
     "nvidia",
 ]
 
-def create_venv_app_files(ctx, deps, venv_dir_map):
+def create_venv_app_files(ctx, deps, venv_dir_map, venv_symlinks = None):
     """Creates the tree of app-specific files for a venv for a binary.
 
     App specific files are the files that come from dependencies.
@@ -38,6 +38,8 @@ def create_venv_app_files(ctx, deps, venv_dir_map):
             venv path. This tells the directory name of
             platform/configuration-dependent directories. The values are
             paths within the current ctx's venv (e.g. `_foo.venv/bin`).
+        venv_symlinks: {type}`depset[VenvSymlinkEntry] | None` optional
+            explicit entries to use instead of collecting from `deps`.
 
     Returns:
         {type}`struct` with the following attributes:
@@ -49,13 +51,16 @@ def create_venv_app_files(ctx, deps, venv_dir_map):
     """
 
     # maps venv-relative path to the runfiles path it should point to
-    entries = depset(
-        transitive = [
-            dep[PyInfo].venv_symlinks
-            for dep in deps
-            if PyInfo in dep
-        ],
-    ).to_list()
+    if venv_symlinks != None:
+        entries = venv_symlinks.to_list()
+    else:
+        entries = depset(
+            transitive = [
+                dep[PyInfo].venv_symlinks
+                for dep in deps
+                if PyInfo in dep
+            ],
+        ).to_list()
 
     link_map = build_link_map(ctx, entries)
     venv_files = []

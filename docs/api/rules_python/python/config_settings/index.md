@@ -169,6 +169,20 @@ This flag replaces the Bazel builtin
 :::
 ::::
 
+::::{bzl:target} is_target_config
+A `config_setting` that matches when a target is configured in target mode
+(rather than exec/tool configuration).
+
+Use this in `toolchain(target_settings = [...])` when registering an
+{obj}`//python:executable_backend_toolchain_type` toolchain whose implementation
+depends on `cfg = "exec"` `py_binary` tools. Gating the toolchain to target
+configuration lets those exec-configured tools resolve to stock `rules_python`
+without introducing a dependency cycle.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::
+::::
+
 :::{bzl:target} is_python_*
 config_settings to match Python versions
 
