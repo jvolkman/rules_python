@@ -153,8 +153,12 @@ def _create_zip(ctx, py_runtime, py_executable, stage2_bootstrap):
     runfiles = runfiles.build(ctx)
 
     explicit_symlinks = depset(transitive = [
-        py_executable.venv_interpreter_symlinks,
-        py_executable.venv_app_symlinks,
+        s
+        for s in (
+            py_executable.venv_interpreter_symlinks,
+            py_executable.venv_app_symlinks,
+        )
+        if s != None
     ])
     zip_main = _create_zipapp_main_py(
         ctx,
@@ -262,6 +266,15 @@ def _py_zipapp_executable_impl(ctx):
     py_runtime = ctx.attr.binary[PyRuntimeInfo]
 
     stage2_bootstrap = py_executable.stage2_bootstrap
+    if stage2_bootstrap == None:
+        fail((
+            "py_zipapp target {} cannot package {}: binary provides no " +
+            "stage2_bootstrap (for example, a legacy runtime or an " +
+            "executable backend that skipped create_default_venv())"
+        ).format(
+            ctx.label,
+            ctx.attr.binary.label,
+        ))
 
     zip_file = _create_zip(ctx, py_runtime, py_executable, stage2_bootstrap)
     if ctx.attr.executable:

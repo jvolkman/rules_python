@@ -599,6 +599,7 @@ bzl_library(
         ":flags",
         ":precompile",
         ":py_cc_link_params_info",
+        ":py_executable_backend_info",
         ":py_executable_info",
         ":py_info",
         ":py_internal",
@@ -612,6 +613,7 @@ bzl_library(
         "@bazel_skylib//lib:dicts",
         "@bazel_skylib//lib:paths",
         "@bazel_skylib//lib:structs",
+        "@bazel_skylib//lib:types",
         "@bazel_skylib//rules:common_settings",
         "@rules_cc//cc/common",
         "@rules_python_internal//:rules_python_config",
@@ -1056,6 +1058,14 @@ bzl_library(
 bzl_library(
     name = "py_exec_tools_info",
     srcs = ["py_exec_tools_info.bzl"],
+)
+
+bzl_library(
+    name = "py_executable_backend_info",
+    srcs = ["py_executable_backend_info.bzl"],
+    deps = [
+        "@bazel_skylib//lib:types",
+    ],
 )
 
 bzl_library(

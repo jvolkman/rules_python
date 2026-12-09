@@ -105,16 +105,19 @@ _TARGETS = {
     "//command_line_option:enable_runfiles": True,
     "//command_line_option:extra_toolchains": True,
     "//python/api:api": True,
+    "//python/api:executable_backends": True,
     "//python/api:executables": True,
     "//python/api:libraries": True,
     "//python/cc:current_py_cc_headers_abi3": True,
     "//python/cc:py_cc_toolchain": True,
     "//python/cc:py_cc_toolchain_info": True,
     "//python/cc:py_extension": True,
+    "//python/config_settings:is_target_config": True,
     "//python/config_settings:venv": True,
     "//python/entry_points:py_console_script_binary": True,
     "//python/local_toolchains:repos": True,
     "//python:defs": True,
+    "//python:executable_backend_toolchain_type": True,
     "//python:features": True,
     "//python:packaging": True,
     "//python:pip": True,
@@ -123,6 +126,7 @@ _TARGETS = {
     "//python:py_cc_link_params_info": True,
     "//python:py_exec_tools_info": True,
     "//python:py_exec_tools_toolchain": True,
+    "//python:py_executable_backend_info": True,
     "//python:py_executable_info": True,
     "//python:py_import": True,
     "//python:py_info": True,
@@ -136,9 +140,18 @@ _TARGETS = {
 }
 
 _LOADABLE_SYMBOLS = {
+    "//python/api:executable_backends.bzl": [
+        # keep sorted
+        "executable_backends",
+    ],
     "//python/cc:py_extension.bzl": [
         # keep sorted
         "py_extension",
+    ],
+    "//python:py_executable_backend_info.bzl": [
+        # keep sorted
+        "PyExecutableBackendInfo",
+        "PyExecutableBackendResult",
     ],
     "//python:py_info.bzl": [
         # keep sorted

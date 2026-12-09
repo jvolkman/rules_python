@@ -36,6 +36,12 @@ bzl_library(
 )
 
 bzl_library(
+    name = "executable_backends",
+    srcs = ["executable_backends.bzl"],
+    deps = ["//python/private:py_executable"],
+)
+
+bzl_library(
     name = "executables",
     srcs = ["executables.bzl"],
     deps = [

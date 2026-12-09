@@ -1,0 +1,327 @@
+load("//python:py_binary.bzl", "py_binary")
+load("//python:py_library.bzl", "py_library")
+load("//tests/support:py_reconfig.bzl", "py_reconfig_test")
+load(":executable_backend_tests.bzl", "executable_backend_test_suite")
+load(
+    ":test_backend.bzl",
+    "addon_only_backend_toolchain",
+    "custom_launcher_backend_toolchain",
+    "custom_venv_default_launcher_backend_toolchain",
+    "error_backend_toolchain",
+    "fake_backend_dep",
+    "full_replacement_backend_toolchain",
+    "gated_py_binary_tool_backend_toolchain",
+    "legacy_custom_imports_backend_toolchain",
+    "noop_backend_toolchain",
+    "unclaimed_venv_dep",
+)
+
+custom_launcher_backend_toolchain(
+    name = "custom_launcher_backend_impl",
+)
+
+toolchain(
+    name = "custom_launcher_backend_toolchain",
+    toolchain = ":custom_launcher_backend_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+custom_venv_default_launcher_backend_toolchain(
+    name = "custom_venv_default_launcher_backend_impl",
+)
+
+toolchain(
+    name = "custom_venv_default_launcher_backend_toolchain",
+    toolchain = ":custom_venv_default_launcher_backend_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+addon_only_backend_toolchain(
+    name = "addon_only_backend_impl",
+)
+
+toolchain(
+    name = "addon_only_backend_toolchain",
+    toolchain = ":addon_only_backend_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+full_replacement_backend_toolchain(
+    name = "full_replacement_backend_impl",
+)
+
+toolchain(
+    name = "full_replacement_backend_toolchain",
+    toolchain = ":full_replacement_backend_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+noop_backend_toolchain(
+    name = "noop_backend_impl",
+)
+
+toolchain(
+    name = "noop_backend_toolchain",
+    toolchain = ":noop_backend_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+legacy_custom_imports_backend_toolchain(
+    name = "legacy_custom_imports_backend_impl",
+)
+
+toolchain(
+    name = "legacy_custom_imports_backend_toolchain",
+    toolchain = ":legacy_custom_imports_backend_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+py_binary(
+    name = "gated_tool",
+    srcs = ["gated_tool.py"],
+    main = "gated_tool.py",
+)
+
+gated_py_binary_tool_backend_toolchain(
+    name = "gated_py_binary_tool_backend_impl",
+)
+
+toolchain(
+    name = "gated_py_binary_tool_backend_toolchain",
+    target_settings = ["//python/config_settings:is_target_config"],
+    toolchain = ":gated_py_binary_tool_backend_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_return_none_impl",
+    case = "return_none",
+)
+
+toolchain(
+    name = "error_return_none_toolchain",
+    toolchain = ":error_return_none_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_bad_result_type_impl",
+    case = "bad_result_type",
+)
+
+toolchain(
+    name = "error_bad_result_type_toolchain",
+    toolchain = ":error_bad_result_type_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_lookalike_result_struct_impl",
+    case = "lookalike_result_struct",
+)
+
+toolchain(
+    name = "error_lookalike_result_struct_toolchain",
+    toolchain = ":error_lookalike_result_struct_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_unknown_result_field_impl",
+    case = "unknown_result_field",
+)
+
+toolchain(
+    name = "error_unknown_result_field_toolchain",
+    toolchain = ":error_unknown_result_field_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_bad_extra_default_outputs_impl",
+    case = "bad_extra_default_outputs",
+)
+
+toolchain(
+    name = "error_bad_extra_default_outputs_toolchain",
+    toolchain = ":error_bad_extra_default_outputs_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_reserved_output_group_impl",
+    case = "reserved_output_group",
+)
+
+toolchain(
+    name = "error_reserved_output_group_toolchain",
+    toolchain = ":error_reserved_output_group_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_default_launcher_none_venv_impl",
+    case = "default_launcher_none_venv",
+)
+
+toolchain(
+    name = "error_default_launcher_none_venv_toolchain",
+    toolchain = ":error_default_launcher_none_venv_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_missing_toolchain_field_impl",
+    case = "missing_toolchain_field",
+)
+
+toolchain(
+    name = "error_missing_toolchain_field_toolchain",
+    toolchain = ":error_missing_toolchain_field_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_launcher_venv_mismatch_impl",
+    case = "launcher_venv_mismatch",
+)
+
+toolchain(
+    name = "error_launcher_venv_mismatch_toolchain",
+    toolchain = ":error_launcher_venv_mismatch_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_double_create_venv_impl",
+    case = "double_create_venv",
+)
+
+toolchain(
+    name = "error_double_create_venv_toolchain",
+    toolchain = ":error_double_create_venv_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_double_create_launcher_impl",
+    case = "double_create_launcher",
+)
+
+toolchain(
+    name = "error_double_create_launcher_toolchain",
+    toolchain = ":error_double_create_launcher_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_dropped_created_venv_impl",
+    case = "dropped_created_venv",
+)
+
+toolchain(
+    name = "error_dropped_created_venv_toolchain",
+    toolchain = ":error_dropped_created_venv_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+error_backend_toolchain(
+    name = "error_dropped_created_launcher_impl",
+    case = "dropped_created_launcher",
+)
+
+toolchain(
+    name = "error_dropped_created_launcher_toolchain",
+    toolchain = ":error_dropped_created_launcher_impl",
+    toolchain_type = "//python:executable_backend_toolchain_type",
+)
+
+fake_backend_dep(
+    name = "fake_dep",
+    package_name = "fake_pkg",
+    import_subpath = "fake_pkg_site_packages",
+    manifest = "fake_manifest.json",
+    mod_file = "fake_mod.py",
+)
+
+unclaimed_venv_dep(
+    name = "unclaimed_dep",
+    package_name = "unclaimed_pkg",
+    import_subpath = "unclaimed_site_packages",
+    mod_file = "unclaimed_mod.py",
+)
+
+py_library(
+    name = "mid_lib",
+    srcs = ["mid_lib.py"],
+)
+
+py_library(
+    name = "mid_lib_with_backend_dep",
+    srcs = ["mid_lib.py"],
+    deps = [":fake_dep"],
+)
+
+py_library(
+    name = "top_lib",
+    srcs = ["top_lib.py"],
+    deps = [":mid_lib_with_backend_dep"],
+)
+
+executable_backend_test_suite(
+    name = "executable_backend_tests",
+)
+
+py_reconfig_test(
+    name = "backend_e2e_test",
+    srcs = ["backend_e2e_test.py"],
+    build_python_zip = False,
+    extra_toolchains = [
+        "//tests/executable_backend:custom_launcher_backend_toolchain",
+        "//tests/support/cc_toolchains:all",
+    ],
+    main = "backend_e2e_test.py",
+    deps = [
+        ":top_lib",
+        ":unclaimed_dep",
+    ],
+)
+
+py_reconfig_test(
+    name = "fallback_e2e_test",
+    srcs = ["fallback_e2e_test.py"],
+    build_python_zip = False,
+    extra_toolchains = [
+        "//tests/executable_backend:custom_launcher_backend_toolchain",
+        "//tests/support/cc_toolchains:all",
+    ],
+    main = "fallback_e2e_test.py",
+    deps = [
+        ":mid_lib",
+    ],
+)
+
+py_reconfig_test(
+    name = "full_replacement_e2e_test",
+    srcs = ["full_replacement_e2e_test.py"],
+    build_python_zip = False,
+    extra_toolchains = [
+        "//tests/executable_backend:full_replacement_backend_toolchain",
+        "//tests/support/cc_toolchains:all",
+    ],
+    main = "full_replacement_e2e_test.py",
+    deps = [
+        ":top_lib",
+    ],
+)
+
+py_reconfig_test(
+    name = "gated_tool_e2e_test",
+    srcs = ["gated_tool_e2e_test.py"],
+    build_python_zip = False,
+    extra_toolchains = [
+        "//tests/executable_backend:gated_py_binary_tool_backend_toolchain",
+        "//tests/support/cc_toolchains:all",
+    ],
+    main = "gated_tool_e2e_test.py",
+)

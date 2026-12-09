@@ -65,6 +65,14 @@ string_flag(
 )
 
 config_setting(
+    name = "is_target_config",
+    flag_values = {
+        "//python/private:bazel_config_mode": "target",
+    },
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
     name = "is_exec_tools_toolchain_enabled",
     flag_values = {
         "exec_tools_toolchain": ExecToolsToolchainFlag.ENABLED,
