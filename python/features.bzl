@@ -66,6 +66,16 @@ def _features_typedef():
     :::
     ::::
 
+    ::::{field} py_info_extensions
+    :type: bool
+
+    True if the `PyInfo.extensions` field and `PyInfoBuilder.add_extension`
+    method are available.
+
+    :::{versionadded} VERSION_NEXT_FEATURE
+    :::
+    ::::
+
     ::::{field} py_info_venv_symlinks
 
     True if the `PyInfo.venv_symlinks` field is available.
@@ -154,6 +164,7 @@ features = struct(
     headers_abi3 = True,
     loadable_symbols = _LOADABLE_SYMBOLS,
     precompile = True,
+    py_info_extensions = True,
     py_info_venv_symlinks = True,
     targets = _TARGETS,
     uses_builtin_rules = False,

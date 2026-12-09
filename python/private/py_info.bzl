@@ -13,8 +13,27 @@
 # limitations under the License.
 """Implementation of PyInfo provider and PyInfo-specific utilities."""
 
+load("@bazel_skylib//lib:types.bzl", "types")
 load(":builders.bzl", "builders")
 load(":reexports.bzl", "BuiltinPyInfo")
+
+def _validate_extensions(extensions):
+    if not types.is_dict(extensions):
+        fail(
+            "parameter 'extensions' got value of type '{}', want 'dict'"
+                .format(type(extensions)),
+        )
+    for key, value in extensions.items():
+        if type(key) != "Provider":
+            fail(
+                "extensions keys must be Provider symbols, got '{}'"
+                    .format(type(key)),
+            )
+        if not types.is_depset(value):
+            fail(
+                "extensions values must be depsets, got '{}'"
+                    .format(type(value)),
+            )
 
 def _VenvSymlinkKind_typedef():
     """An enum of types of venv directories.
@@ -427,7 +446,8 @@ def _PyInfo_init(
         direct_pyi_files = depset(),
         transitive_pyi_files = depset(),
         type_checking_info = None,
-        venv_symlinks = depset()):
+        venv_symlinks = depset(),
+        extensions = {}):
     _check_arg_type("transitive_sources", "depset", transitive_sources)
 
     # Verify it's postorder compatible, but retain is original ordering.
@@ -451,11 +471,13 @@ def _PyInfo_init(
     _check_arg_type("transitive_pyi_files", "depset", transitive_pyi_files)
     if type_checking_info != None:
         _check_arg_type("type_checking_info", "struct", type_checking_info)
+    _validate_extensions(extensions)
     return {
         "direct_implicit_pyc_files": direct_implicit_pyc_files,
         "direct_original_sources": direct_original_sources,
         "direct_pyc_files": direct_pyc_files,
         "direct_pyi_files": direct_pyi_files,
+        "extensions": extensions,
         "has_py2_only_sources": has_py2_only_sources,
         "has_py3_only_sources": has_py3_only_sources,
         "imports": imports,
@@ -525,6 +547,22 @@ type checker.
 :::
 
 ::::{versionadded} 1.1.0
+::::
+""",
+        "extensions": """
+:type: dict[Any, depset]
+
+Transitive provider-keyed extension depsets propagated from dependencies.
+
+Each key is an exported Starlark `provider()` symbol owned by a downstream
+ruleset, and its value is a `depset` of immutable entries (typically instances
+of that provider). `rules_python` does not add any files inside extension
+entries to runfiles automatically.
+
+:::{include} /_includes/experimental_api.md
+:::
+
+::::{versionadded} VERSION_NEXT_FEATURE
 ::::
 """,
         "has_py2_only_sources": """
@@ -726,10 +764,12 @@ def _PyInfoBuilder_typedef():
 def _new_raw_py_info_builder(type_checking_info = None):
     # buildifier: disable=uninitialized
     self = struct(
+        _extensions = {},
         _has_py2_only_sources = [False],
         _has_py3_only_sources = [False],
         _uses_shared_libraries = [False],
         _venv_symlink_builders = [],
+        add_extension = lambda *a, **k: _PyInfoBuilder_add_extension(self, *a, **k),
         add_venv_symlink = lambda *a, **k: _PyInfoBuilder_add_venv_symlink(self, *a, **k),
         build = lambda *a, **k: _PyInfoBuilder_build(self, *a, **k),
         build_builtin_py_info = lambda *a, **k: _PyInfoBuilder_build_builtin_py_info(self, *a, **k),
@@ -771,6 +811,39 @@ def _PyInfoBuilder_new():
     """
     type_checking_info = _new_raw_py_info_builder(None)
     return _new_raw_py_info_builder(type_checking_info)
+
+def _PyInfoBuilder_add_extension(self, key, value):
+    """Add an extension entry (or depset of entries) under a `Provider` key.
+
+    :::{include} /_includes/experimental_api.md
+    :::
+
+    :::{versionadded} VERSION_NEXT_FEATURE
+    :::
+
+    Args:
+        self: implicitly added.
+        key: {type}`Any` Exported Starlark `provider()` symbol owned by
+            the extension's ruleset.
+        value: {type}`depset | list | object` Immutable extension entry
+            (typically an instance of `key`), list of entries, or `depset` of
+            entries. `rules_python` does not add any files inside extension
+            entries to runfiles automatically.
+
+    Returns:
+        {type}`PyInfoBuilder` self.
+    """
+    if type(key) != "Provider":
+        fail(
+            "parameter 'key' got value of type '{}', want 'Provider'"
+                .format(type(key)),
+        )
+    ext_builder = self._extensions.get(key)
+    if ext_builder == None:
+        ext_builder = builders.DepsetBuilder()
+        self._extensions[key] = ext_builder
+    ext_builder.add(value)
+    return self
 
 def _PyInfoBuilder_add_venv_symlink(self):
     """Create and return a new VenvSymlinkEntryBuilder.
@@ -942,6 +1015,16 @@ def _merge_py_info_fields(self, transitive, *, direct = []):
             self.transitive_pyi_files.add(info.transitive_pyi_files)
             self.venv_symlinks.add(info.venv_symlinks)
 
+            # BuiltinPyInfo and older/custom PyInfo-like structs may omit
+            # extensions.
+            if hasattr(info, "extensions"):
+                for ext_key, ext_depset in info.extensions.items():
+                    ext_builder = self._extensions.get(ext_key)
+                    if ext_builder == None:
+                        ext_builder = builders.DepsetBuilder()
+                        self._extensions[ext_key] = ext_builder
+                    ext_builder.add(ext_depset)
+
 def _PyInfoBuilder_merge_all(self, transitive, *, direct = []):
     """Merge other PyInfos into this PyInfo.
 
@@ -1057,6 +1140,7 @@ def _build_py_info_fields(self, type_checking_info = None):
     )
 
     return _EffectivePyInfo(
+        extensions = {k: b.build() for k, b in self._extensions.items()},
         has_py2_only_sources = self._has_py2_only_sources[0],
         has_py3_only_sources = self._has_py3_only_sources[0],
         imports = self.imports.build(),
@@ -1113,6 +1197,7 @@ def _PyInfoBuilder_build_builtin_py_info(self):
 PyInfoBuilder = struct(
     TYPEDEF = _PyInfoBuilder_typedef,
     new = _PyInfoBuilder_new,
+    add_extension = _PyInfoBuilder_add_extension,
     add_venv_symlink = _PyInfoBuilder_add_venv_symlink,
     build = _PyInfoBuilder_build,
     build_builtin_py_info = _PyInfoBuilder_build_builtin_py_info,
