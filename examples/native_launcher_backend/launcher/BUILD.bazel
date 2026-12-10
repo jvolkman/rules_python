@@ -1,0 +1,46 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load(":backend.bzl", "native_launcher_backend_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+string_flag(
+    name = "mode",
+    build_setting_default = "native",
+    values = [
+        "native",
+        "stock",
+    ],
+)
+
+cc_binary(
+    name = "native_launcher",
+    srcs = ["native_launcher.c"],
+    copts = [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+)
+
+exports_files(["append_config.py"])
+
+native_launcher_backend_toolchain(
+    name = "backend_impl",
+)
+
+toolchain(
+    name = "linux_toolchain",
+    target_compatible_with = ["@platforms//os:linux"],
+    toolchain = ":backend_impl",
+    toolchain_type = "@rules_python//python:executable_backend_toolchain_type",
+)
+
+toolchain(
+    name = "macos_toolchain",
+    target_compatible_with = ["@platforms//os:macos"],
+    toolchain = ":backend_impl",
+    toolchain_type = "@rules_python//python:executable_backend_toolchain_type",
+)

@@ -1,0 +1,94 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+py_test(
+    name = "direct_native_script_test",
+    srcs = ["direct_test.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+        "@rules_python//python/config_settings:bootstrap_impl": "script",
+    },
+    main = "direct_test.py",
+    deps = ["//app:greeter"],
+)
+
+py_test(
+    name = "direct_native_system_python_test",
+    srcs = ["direct_test.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+        "@rules_python//python/config_settings:bootstrap_impl": "system_python",
+    },
+    main = "direct_test.py",
+    deps = ["//app:greeter"],
+)
+
+py_test(
+    name = "direct_stock_script_test",
+    srcs = ["direct_test.py"],
+    config_settings = {
+        "//launcher:mode": "stock",
+        "@rules_python//python/config_settings:bootstrap_impl": "script",
+    },
+    main = "direct_test.py",
+    deps = ["//app:greeter"],
+)
+
+py_test(
+    name = "direct_stock_system_python_test",
+    srcs = ["direct_test.py"],
+    config_settings = {
+        "//launcher:mode": "stock",
+        "@rules_python//python/config_settings:bootstrap_impl": "system_python",
+    },
+    main = "direct_test.py",
+    deps = ["//app:greeter"],
+)
+
+py_test(
+    name = "process_model_test",
+    srcs = ["process_model_test.py"],
+    data = [
+        "//app:demo",
+        "//app:demo_stock",
+        "//app:sigterm_native",
+        "//app:sigterm_recreate",
+    ],
+    env = {
+        "BIN_DEMO_NATIVE": "$(rootpath //app:demo)",
+        "BIN_DEMO_STOCK": "$(rootpath //app:demo_stock)",
+        "BIN_SIGTERM_NATIVE": "$(rootpath //app:sigterm_native)",
+        "BIN_SIGTERM_RECREATE": "$(rootpath //app:sigterm_recreate)",
+    },
+    main = "process_model_test.py",
+)
+
+py_test(
+    name = "recreate_venv_test",
+    srcs = ["recreate_venv_test.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+        "@rules_python//python/config_settings:venvs_use_declare_symlink": "no",
+    },
+    data = [
+        "//app:demo_recreate",
+    ],
+    env = {
+        "BIN_DEMO_RECREATE": "$(rootpath //app:demo_recreate)",
+    },
+    main = "recreate_venv_test.py",
+    deps = ["//app:greeter"],
+)
+
+py_test(
+    name = "interpreter_args_test",
+    srcs = ["interpreter_args_test.py"],
+    data = [
+        "//app:demo",
+        "//app:demo_opt",
+    ],
+    env = {
+        "BIN_DEMO_NATIVE": "$(rootpath //app:demo)",
+        "BIN_DEMO_OPT": "$(rootpath //app:demo_opt)",
+    },
+    main = "interpreter_args_test.py",
+)
