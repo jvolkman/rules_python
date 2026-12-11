@@ -1,0 +1,96 @@
+load("//backend:dir_wheel.bzl", "dir_wheel_library")
+load(":local_wheel.bzl", "local_wheel")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["make_wheel.py"])
+
+dir_wheel_library(
+    name = "packaging",
+    package = "packaging",
+    version = "26.4",
+    wheel = "@packaging_whl//file",
+)
+
+local_wheel(
+    name = "ns_alpha_whl",
+    files = {
+        "ns_demo/alpha.py": "NAME = 'alpha'\n",
+        "ns_demo_alpha-1.0.0.dist-info/METADATA": (
+            "Metadata-Version: 2.1\nName: ns-demo-alpha\nVersion: 1.0.0\n"
+        ),
+        "ns_demo_alpha-1.0.0.dist-info/WHEEL": (
+            "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+        ),
+    },
+    wheel_name = "ns_demo_alpha-1.0.0-py3-none-any.whl",
+)
+
+local_wheel(
+    name = "ns_beta_whl",
+    files = {
+        "ns_demo/beta.py": "NAME = 'beta'\n",
+        "ns_demo_beta-1.0.0.dist-info/METADATA": (
+            "Metadata-Version: 2.1\nName: ns-demo-beta\nVersion: 1.0.0\n"
+        ),
+        "ns_demo_beta-1.0.0.dist-info/WHEEL": (
+            "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+        ),
+    },
+    wheel_name = "ns_demo_beta-1.0.0-py3-none-any.whl",
+)
+
+dir_wheel_library(
+    name = "ns_alpha",
+    package = "ns-demo-alpha",
+    version = "1.0.0",
+    wheel = ":ns_alpha_whl",
+)
+
+dir_wheel_library(
+    name = "ns_beta",
+    package = "ns-demo-beta",
+    version = "1.0.0",
+    wheel = ":ns_beta_whl",
+)
+
+# Wheels sharing an empty __init__.py (common in real distributions like nvidia
+# wheels): per-wheel sys.path entries shadow the second wheel, while merging
+# into one site-packages tree makes both submodules importable.
+local_wheel(
+    name = "split_a_whl",
+    files = {
+        "split_a-1.0.0.dist-info/METADATA": (
+            "Metadata-Version: 2.1\nName: split-a\nVersion: 1.0.0\n"
+        ),
+        "split_pkg/__init__.py": "",
+        "split_pkg/part_a.py": "PART = 'a'\n",
+    },
+    wheel_name = "split_a-1.0.0-py3-none-any.whl",
+)
+
+local_wheel(
+    name = "split_b_whl",
+    files = {
+        "split_b-1.0.0.dist-info/METADATA": (
+            "Metadata-Version: 2.1\nName: split-b\nVersion: 1.0.0\n"
+        ),
+        "split_pkg/__init__.py": "",
+        "split_pkg/part_b.py": "PART = 'b'\n",
+    },
+    wheel_name = "split_b-1.0.0-py3-none-any.whl",
+)
+
+dir_wheel_library(
+    name = "split_a",
+    package = "split-a",
+    version = "1.0.0",
+    wheel = ":split_a_whl",
+)
+
+dir_wheel_library(
+    name = "split_b",
+    package = "split-b",
+    version = "1.0.0",
+    wheel = ":split_b_whl",
+)
