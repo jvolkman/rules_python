@@ -1,0 +1,31 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "cli.py",
+    "main.py",
+])
+
+py_library(
+    name = "greeter",
+    srcs = [
+        "__init__.py",
+        "greeter.py",
+    ],
+    deps = ["@pip//packaging"],
+)
+
+py_binary(
+    name = "demo_main",
+    srcs = ["main.py"],
+    main = "main.py",
+    deps = [":greeter"],
+)
+
+py_binary(
+    name = "demo_module",
+    srcs = ["cli.py"],
+    main_module = "app.cli",
+    deps = [":greeter"],
+)

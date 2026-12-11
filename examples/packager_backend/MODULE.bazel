@@ -1,0 +1,57 @@
+module(
+    name = "example_packager_backend",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.8.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_python", version = "0.0.0")
+local_path_override(
+    module_name = "rules_python",
+    path = "../..",
+)
+
+rules_python_config = use_extension(
+    "@rules_python//python/extensions:config.bzl",
+    "config",
+)
+rules_python_config.explicit_init_py(default = True)
+rules_python_config.add_transition_setting(setting = "//packager:packager")
+rules_python_config.add_transition_setting(setting = "//packager:mode")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.defaults(python_version = "3.12")
+python.toolchain(python_version = "3.12")
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "pip",
+    python_version = "3.12",
+    requirements_lock = "//:requirements_lock.txt",
+)
+use_repo(pip, "pip")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "pex_tool",
+    downloaded_file_path = "pex",
+    sha256 = "fb863ab975f5d37b6e4e0a40a959f737e5d20a4a2379f3ea9b6162dd8046ad8a",
+    urls = ["https://github.com/pex-tool/pex/releases/download/v2.107.4/pex"],
+)
+
+http_file(
+    name = "shiv_whl",
+    downloaded_file_path = "shiv-1.0.8-py2.py3-none-any.whl",
+    sha256 = "a60e4b05a2d2f8b820d567b1d89ee59af731759771c32c282d03c4ceae6aba24",
+    urls = ["https://files.pythonhosted.org/packages/e7/ec/afbb46f7c1ab071a50d92424daf149420ca1f0e02dc51239485747151d6c/shiv-1.0.8-py2.py3-none-any.whl"],
+)
+
+http_file(
+    name = "click_whl",
+    downloaded_file_path = "click-8.5.1-py3-none-any.whl",
+    sha256 = "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+    urls = ["https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl"],
+)
+
+register_toolchains("//packager:toolchain")
