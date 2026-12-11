@@ -15,8 +15,11 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
+load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", rt_util = "util")
-load("//python:py_info.bzl", "PyInfo", "VenvSymlinkKind")
+load("//python:features.bzl", "features")
+load("//python:py_info.bzl", "PyBackendDataEntry", "PyInfo", "VenvSymlinkKind")
+load("//python:py_library.bzl", "py_library")
 load("//python/private:py_info.bzl", "PyInfoBuilder")  # buildifier: disable=bzl-visibility
 load("//python/private:reexports.bzl", "BuiltinPyInfo")  # buildifier: disable=bzl-visibility
 load("//tests/support:py_info_subject.bzl", "py_info_subject")
@@ -379,6 +382,234 @@ def _test_py_info_builder_impl(env, targets):
     env.expect.that_bool(builder.get_uses_shared_libraries()).equals(False)
 
 _tests.append(_test_py_info_builder)
+
+def _provide_backend_data_impl(ctx):
+    builder = PyInfoBuilder.new()
+    builder.add_backend_data(
+        kind = ctx.attr.kind,
+        data = struct(tag = ctx.attr.tag),
+        files = depset(ctx.files.data_files),
+    )
+    return [
+        DefaultInfo(files = depset(ctx.files.data_files)),
+        builder.build(),
+    ]
+
+_provide_backend_data = rule(
+    implementation = _provide_backend_data_impl,
+    attrs = {
+        "data_files": attr.label_list(allow_files = True),
+        "kind": attr.string(mandatory = True),
+        "tag": attr.string(mandatory = True),
+    },
+)
+
+def _test_backend_data_entry_and_builder(name):
+    rt_util.helper_target(
+        native.filegroup,
+        name = name + "_files",
+        srcs = ["trans.py", "direct.pyc"],
+    )
+    analysis_test(
+        name = name,
+        target = name + "_files",
+        impl = _test_backend_data_entry_and_builder_impl,
+    )
+
+def _test_backend_data_entry_and_builder_impl(env, target):
+    file_a, file_b = target[DefaultInfo].files.to_list()
+
+    env.expect.that_collection(
+        features.loadable_symbols["//python:py_info.bzl"],
+    ).contains("PyBackendDataEntry")
+
+    entry = PyBackendDataEntry(
+        kind = "example/manifest",
+        data = struct(name = "demo"),
+        files = depset([file_a]),
+    )
+    env.expect.that_str(entry.kind).equals("example/manifest")
+    env.expect.that_str(entry.data.name).equals("demo")
+    env.expect.that_depset_of_files(entry.files).contains_exactly([
+        "tests/base_rules/py_info/trans.py",
+    ])
+
+    default_files_entry = PyBackendDataEntry(kind = "example/empty")
+    env.expect.that_bool(default_files_entry.data == None).equals(True)
+    env.expect.that_depset_of_files(default_files_entry.files).contains_exactly([])
+
+    b1 = PyInfoBuilder.new()
+    b1.add_backend_data(
+        kind = "example/one",
+        data = struct(tag = 1),
+        files = depset([file_a]),
+    )
+    p1 = b1.build()
+
+    b2 = PyInfoBuilder.new()
+    b2.merge(p1)
+    b2.add_backend_data(
+        kind = "example/two",
+        data = struct(tag = 2),
+        files = depset([file_b]),
+    )
+    p2 = b2.build()
+
+    env.expect.that_collection(
+        [e.kind for e in p2.backend_data.to_list()],
+    ).contains_exactly(["example/one", "example/two"])
+
+    # merge_type_checking isolates pyi_deps backend_data from runtime PyInfo.
+    b3 = PyInfoBuilder.new()
+    b3.merge_type_checking(p1)
+    p3 = b3.build()
+    env.expect.that_collection(
+        [e.kind for e in p3.backend_data.to_list()],
+    ).contains_exactly([])
+    env.expect.that_collection(
+        [e.kind for e in p3.type_checking_info.backend_data.to_list()],
+    ).contains_exactly(["example/one"])
+
+_tests.append(_test_backend_data_entry_and_builder)
+
+def _test_backend_data_propagates_through_py_library(name):
+    rt_util.helper_target(
+        _provide_backend_data,
+        name = name + "_leaf",
+        kind = "example/pkg",
+        tag = "leaf_pkg",
+        data_files = ["trans.py"],
+    )
+    rt_util.helper_target(
+        py_library,
+        name = name + "_mid",
+        deps = [name + "_leaf"],
+    )
+    rt_util.helper_target(
+        py_library,
+        name = name + "_top",
+        deps = [name + "_mid"],
+    )
+    analysis_test(
+        name = name,
+        target = name + "_top",
+        impl = _test_backend_data_propagates_through_py_library_impl,
+    )
+
+def _test_backend_data_propagates_through_py_library_impl(env, target):
+    entries = target[PyInfo].backend_data.to_list()
+    env.expect.that_int(len(entries)).equals(1)
+    env.expect.that_str(entries[0].kind).equals("example/pkg")
+    env.expect.that_str(entries[0].data.tag).equals("leaf_pkg")
+    env.expect.that_depset_of_files(entries[0].files).contains_exactly([
+        "tests/base_rules/py_info/trans.py",
+    ])
+
+    # PyBackendDataEntry.files are not automatically added to runfiles.
+    env.expect.that_depset_of_files(
+        target[DefaultInfo].default_runfiles.files,
+    ).not_contains("tests/base_rules/py_info/trans.py")
+
+_tests.append(_test_backend_data_propagates_through_py_library)
+
+def _bad_backend_data_rule_impl(ctx):
+    mode = ctx.attr.mode
+    if mode == "empty_kind":
+        PyBackendDataEntry(kind = "")
+    elif mode == "bad_kind_type":
+        PyBackendDataEntry(kind = 123)
+    elif mode == "bad_files_type":
+        PyBackendDataEntry(kind = "example/pkg", files = [])
+    elif mode == "bad_py_info_backend_data":
+        PyInfo(transitive_sources = depset(), backend_data = [])
+    return []
+
+_bad_backend_data_rule = rule(
+    implementation = _bad_backend_data_rule_impl,
+    attrs = {"mode": attr.string(mandatory = True)},
+)
+
+def _test_backend_data_empty_kind_fails(name):
+    rt_util.helper_target(
+        _bad_backend_data_rule,
+        name = name + "_subject",
+        mode = "empty_kind",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_backend_data_empty_kind_fails_impl,
+    )
+
+def _test_backend_data_empty_kind_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches("*kind must be a non-empty string*"),
+    )
+
+_tests.append(_test_backend_data_empty_kind_fails)
+
+def _test_backend_data_bad_kind_type_fails(name):
+    rt_util.helper_target(
+        _bad_backend_data_rule,
+        name = name + "_subject",
+        mode = "bad_kind_type",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_backend_data_bad_kind_type_fails_impl,
+    )
+
+def _test_backend_data_bad_kind_type_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches("*parameter 'kind' got value of type 'int', want 'string'*"),
+    )
+
+_tests.append(_test_backend_data_bad_kind_type_fails)
+
+def _test_backend_data_bad_files_type_fails(name):
+    rt_util.helper_target(
+        _bad_backend_data_rule,
+        name = name + "_subject",
+        mode = "bad_files_type",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_backend_data_bad_files_type_fails_impl,
+    )
+
+def _test_backend_data_bad_files_type_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches("*parameter 'files' got value of type 'list', want 'depset'*"),
+    )
+
+_tests.append(_test_backend_data_bad_files_type_fails)
+
+def _test_py_info_bad_backend_data_type_fails(name):
+    rt_util.helper_target(
+        _bad_backend_data_rule,
+        name = name + "_subject",
+        mode = "bad_py_info_backend_data",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_py_info_bad_backend_data_type_fails_impl,
+    )
+
+def _test_py_info_bad_backend_data_type_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches(
+            "*parameter 'backend_data' got value of type 'list', want 'depset'*",
+        ),
+    )
+
+_tests.append(_test_py_info_bad_backend_data_type_fails)
 
 def py_info_test_suite(name):
     test_suite(

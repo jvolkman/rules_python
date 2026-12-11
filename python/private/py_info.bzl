@@ -13,8 +13,65 @@
 # limitations under the License.
 """Implementation of PyInfo provider and PyInfo-specific utilities."""
 
+load("@bazel_skylib//lib:types.bzl", "types")
 load(":builders.bzl", "builders")
 load(":reexports.bzl", "BuiltinPyInfo")
+
+def _PyBackendDataEntry_init(kind, data = None, files = None):
+    if not types.is_string(kind):
+        fail("parameter 'kind' got value of type '{}', want 'string'".format(
+            type(kind),
+        ))
+    if not kind:
+        fail("kind must be a non-empty string")
+    if files == None:
+        files = depset()
+    elif not types.is_depset(files):
+        fail("parameter 'files' got value of type '{}', want 'depset'".format(
+            type(files),
+        ))
+    return {
+        "data": data,
+        "files": files,
+        "kind": kind,
+    }
+
+# A provider is used for memory efficiency.
+# buildifier: disable=name-conventions
+PyBackendDataEntry, _unused_raw_backend_data_entry_ctor = provider(
+    doc = """
+An opaque backend-specific entry propagated transitively via
+{obj}`PyInfo.backend_data`.
+
+:::{include} /_includes/experimental_api.md
+:::
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::
+""",
+    init = _PyBackendDataEntry_init,
+    fields = {
+        "data": """
+:type: Any
+
+Opaque, hashable backend-specific payload (for example a `struct`, `File`, or
+`tuple`).
+""",
+        "files": """
+:type: depset[File]
+
+Optional backing files associated with this entry. `rules_python` does not add
+these files to runfiles automatically; an executable backend consumes them
+explicitly as action inputs or merges them into runfiles as needed.
+""",
+        "kind": """
+:type: str
+
+Namespaced identifier for the backend that owns this entry (for example
+`"my_ruleset/venv_manifest"`).
+""",
+    },
+)
 
 def _VenvSymlinkKind_typedef():
     """An enum of types of venv directories.
@@ -427,7 +484,8 @@ def _PyInfo_init(
         direct_pyi_files = depset(),
         transitive_pyi_files = depset(),
         type_checking_info = None,
-        venv_symlinks = depset()):
+        venv_symlinks = depset(),
+        backend_data = depset()):
     _check_arg_type("transitive_sources", "depset", transitive_sources)
 
     # Verify it's postorder compatible, but retain is original ordering.
@@ -451,7 +509,13 @@ def _PyInfo_init(
     _check_arg_type("transitive_pyi_files", "depset", transitive_pyi_files)
     if type_checking_info != None:
         _check_arg_type("type_checking_info", "struct", type_checking_info)
+    if not types.is_depset(backend_data):
+        fail(
+            "parameter 'backend_data' got value of type '{}', want 'depset'"
+                .format(type(backend_data)),
+        )
     return {
+        "backend_data": backend_data,
         "direct_implicit_pyc_files": direct_implicit_pyc_files,
         "direct_original_sources": direct_original_sources,
         "direct_pyc_files": direct_pyc_files,
@@ -478,6 +542,17 @@ the {obj}`PyCommonApi` utilities.
 """,
     init = _PyInfo_init,
     fields = {
+        "backend_data": """
+:type: depset[PyBackendDataEntry]
+
+Transitive backend-specific entries propagated from dependencies.
+
+:::{include} /_includes/experimental_api.md
+:::
+
+::::{versionadded} VERSION_NEXT_FEATURE
+::::
+""",
         "direct_implicit_pyc_files": """
 :type: depset[File]
 
@@ -664,6 +739,15 @@ def _PyInfoBuilder_typedef():
 
     To create an instance, use {obj}`py_common.get()` and call `PyInfoBuilder()`
 
+    :::{field} backend_data
+    :type: DepsetBuilder[PyBackendDataEntry]
+
+    Builder for {obj}`PyInfo.backend_data`.
+
+    ::::{versionadded} VERSION_NEXT_FEATURE
+    ::::
+    :::
+
     :::{field} direct_implicit_pyc_files
     :type: DepsetBuilder[File]
     :::
@@ -730,7 +814,9 @@ def _new_raw_py_info_builder(type_checking_info = None):
         _has_py3_only_sources = [False],
         _uses_shared_libraries = [False],
         _venv_symlink_builders = [],
+        add_backend_data = lambda *a, **k: _PyInfoBuilder_add_backend_data(self, *a, **k),
         add_venv_symlink = lambda *a, **k: _PyInfoBuilder_add_venv_symlink(self, *a, **k),
+        backend_data = builders.DepsetBuilder(),
         build = lambda *a, **k: _PyInfoBuilder_build(self, *a, **k),
         build_builtin_py_info = lambda *a, **k: _PyInfoBuilder_build_builtin_py_info(self, *a, **k),
         direct_implicit_pyc_files = builders.DepsetBuilder(),
@@ -771,6 +857,29 @@ def _PyInfoBuilder_new():
     """
     type_checking_info = _new_raw_py_info_builder(None)
     return _new_raw_py_info_builder(type_checking_info)
+
+def _PyInfoBuilder_add_backend_data(self, kind, data = None, files = None):
+    """Create and add a {obj}`PyBackendDataEntry` to `backend_data`.
+
+    :::{versionadded} VERSION_NEXT_FEATURE
+    :::
+
+    Args:
+        self: implicitly added.
+        kind: {type}`str` Namespaced identifier for the owning backend.
+        data: {type}`Any` Opaque hashable payload for the backend.
+        files: {type}`depset[File] | None` Optional backing files for the
+            entry. Not automatically added to runfiles.
+
+    Returns:
+        {type}`PyInfoBuilder` self.
+    """
+    self.backend_data.add(PyBackendDataEntry(
+        kind = kind,
+        data = data,
+        files = files,
+    ))
+    return self
 
 def _PyInfoBuilder_add_venv_symlink(self):
     """Create and return a new VenvSymlinkEntryBuilder.
@@ -942,6 +1051,11 @@ def _merge_py_info_fields(self, transitive, *, direct = []):
             self.transitive_pyi_files.add(info.transitive_pyi_files)
             self.venv_symlinks.add(info.venv_symlinks)
 
+            # BuiltinPyInfo and older/custom PyInfo-like structs may omit
+            # backend_data.
+            if hasattr(info, "backend_data"):
+                self.backend_data.add(info.backend_data)
+
 def _PyInfoBuilder_merge_all(self, transitive, *, direct = []):
     """Merge other PyInfos into this PyInfo.
 
@@ -1057,6 +1171,7 @@ def _build_py_info_fields(self, type_checking_info = None):
     )
 
     return _EffectivePyInfo(
+        backend_data = self.backend_data.build(),
         has_py2_only_sources = self._has_py2_only_sources[0],
         has_py3_only_sources = self._has_py3_only_sources[0],
         imports = self.imports.build(),
@@ -1113,6 +1228,7 @@ def _PyInfoBuilder_build_builtin_py_info(self):
 PyInfoBuilder = struct(
     TYPEDEF = _PyInfoBuilder_typedef,
     new = _PyInfoBuilder_new,
+    add_backend_data = _PyInfoBuilder_add_backend_data,
     add_venv_symlink = _PyInfoBuilder_add_venv_symlink,
     build = _PyInfoBuilder_build,
     build_builtin_py_info = _PyInfoBuilder_build_builtin_py_info,

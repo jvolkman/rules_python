@@ -16,6 +16,7 @@
 load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//lib:structs.bzl", "structs")
+load("@bazel_skylib//lib:types.bzl", "types")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_python_internal//:rules_python_config.bzl", rp_config = "config")
@@ -64,6 +65,14 @@ load(":common_labels.bzl", "labels")
 load(":flags.bzl", "BootstrapImplFlag", "ValidateTestMainFlag", "VenvsUseDeclareSymlinkFlag", "read_possibly_native_flag")
 load(":precompile.bzl", "maybe_precompile")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
+load(
+    ":py_executable_backend_info.bzl",
+    "ExecutableContext",
+    "ExecutableLauncher",
+    "ExecutableVenv",
+    "PyExecutableBackendResult",
+    "validate_backend_result",
+)
 load(":py_executable_info.bzl", "PyExecutableInfo")
 load(":py_info.bzl", "PyInfo", "VenvSymlinkKind")
 load(":py_internal.bzl", "py_internal")
@@ -73,6 +82,7 @@ load(":sentinel_impl.bzl", "SentinelInfo")
 load(
     ":toolchain_types.bzl",
     "CC_TOOLCHAIN_TYPE",
+    "EXECUTABLE_BACKEND_TOOLCHAIN_TYPE",
     "EXEC_TOOLS_TOOLCHAIN_TYPE",
     "LAUNCHER_MAKER_TOOLCHAIN_TYPE",
     "SHRUBBERY_TOOLCHAIN_TYPE",
@@ -339,79 +349,124 @@ def _should_create_init_files(ctx):
     # Fall back to CLI setting.
     return not read_possibly_native_flag(ctx, "default_to_explicit_init_py")
 
-def _create_executable(
+def _create_default_venv_impl(
         ctx,
         *,
-        coverage,
         executable,
+        base_executable_name,
+        coverage,
         main_py,
         imports,
-        is_test,
         runtime_details,
-        cc_details,
-        native_deps_details,
         runfiles_details,
-        extra_deps):
-    _ = is_test, cc_details, native_deps_details  # @unused
+        extra_deps,
+        venv_symlinks = None,
+        extra_venv_runfiles = None):
+    """Creates the default skeleton venv and stage-2 bootstrap script.
 
-    is_windows = is_windows_platform(ctx)
-
-    if is_windows:
-        if not executable.extension == "exe":
-            fail("Should not happen: somehow we are generating a non-.exe file on windows")
-        base_executable_name = executable.basename[0:-4]
-    else:
-        base_executable_name = executable.basename
-
-    # Venv outputs are package-relative, so preserve the full target name to
-    # avoid collisions between targets like foo/tool, bar/tool, and foo_tool.
-    venv_output_prefix = ctx.label.name
-    venv = None
+    Returns `None` for legacy runtimes lacking `stage2_bootstrap_template`.
+    """
 
     # The check for stage2_bootstrap_template is to support legacy
     # BuiltinPyRuntimeInfo providers, which is likely to come from
     # @bazel_tools//tools/python:autodetecting_toolchain, the toolchain used
     # for workspace builds when no rules_python toolchain is configured.
-    if (
+    if not (
         runtime_details.effective_runtime and
         hasattr(runtime_details.effective_runtime, "stage2_bootstrap_template")
     ):
-        venv = _create_venv(
-            ctx,
-            output_prefix = venv_output_prefix,
-            imports = imports,
-            runtime_details = runtime_details,
-            add_runfiles_root_to_sys_path = (
-                "1" if BootstrapImplFlag.get_value(ctx) == BootstrapImplFlag.SYSTEM_PYTHON else "0"
-            ),
-            extra_deps = extra_deps,
-            coverage = coverage,
-        )
+        return None
 
-        stage2_bootstrap = _create_stage2_bootstrap(
-            ctx,
-            coverage = coverage,
-            output_prefix = base_executable_name,
-            output_sibling = executable,
-            main_py = main_py,
-            imports = imports,
-            runtime_details = runtime_details,
-            venv = venv,
-            build_data_file = runfiles_details.build_data_file,
+    # Venv outputs are package-relative, so preserve the full target name to
+    # avoid collisions between targets like foo/tool, bar/tool, and foo_tool.
+    venv_output_prefix = ctx.label.name
+    add_runfiles_root = (
+        "1" if BootstrapImplFlag.get_value(ctx) == BootstrapImplFlag.SYSTEM_PYTHON else "0"
+    )
+    venv = _create_venv(
+        ctx,
+        output_prefix = venv_output_prefix,
+        imports = imports,
+        runtime_details = runtime_details,
+        add_runfiles_root_to_sys_path = add_runfiles_root,
+        extra_deps = extra_deps,
+        coverage = coverage,
+        venv_symlinks = venv_symlinks,
+    )
+    stage2_bootstrap = _create_stage2_bootstrap(
+        ctx,
+        coverage = coverage,
+        output_prefix = base_executable_name,
+        output_sibling = executable,
+        main_py = main_py,
+        imports = imports,
+        runtime_details = runtime_details,
+        venv = venv,
+        build_data_file = runfiles_details.build_data_file,
+    )
+    venv_runfiles = ctx.runfiles(venv.files_without_interpreter).merge(
+        venv.lib_runfiles,
+    )
+    if extra_venv_runfiles != None:
+        venv_runfiles = venv_runfiles.merge(extra_venv_runfiles)
+
+    return ExecutableVenv(
+        # str; runfiles-root-relative path to the venv root.
+        root = venv.venv_root,
+        # str; venv-relative path to the site-packages directory.
+        site_packages_rel = venv.venv_site_packages,
+        # str; venv-relative path to the bin/Scripts directory.
+        bin_dir = venv.bin_dir,
+        # str; venv-relative path to the include/Include directory.
+        include_dir = venv.include_dir,
+        # File | None; the venv interpreter file, if created.
+        interpreter = venv.interpreter,
+        # bool; True if the venv must be recreated at runtime.
+        recreate_at_runtime = venv.recreate_venv_at_runtime,
+        # File; generated stage-2 bootstrap script.
+        stage2_bootstrap = stage2_bootstrap,
+        # runfiles; application runfiles in the venv (excluding interpreter).
+        venv_runfiles = venv_runfiles,
+        # depset[ExplicitSymlink]; explicit symlinks for non-symlink platforms.
+        lib_symlinks = venv.lib_symlinks,
+        # depset[str]; effective imports embedded in the venv.
+        imports = imports,
+        # Internal _create_venv struct for core rules_python helpers.
+        _raw = venv,
+    )
+
+def _create_default_launcher_impl(
+        ctx,
+        *,
+        executable,
+        base_executable_name,
+        coverage,
+        is_windows,
+        build_zip_enabled,
+        main_py,
+        imports,
+        runtime_details,
+        runfiles_details,
+        venv):
+    """Creates the default stage-1 launcher (or zipapp) and legacy zip."""
+    raw_venv = venv._raw if venv != None else None
+    stage2_bootstrap = venv.stage2_bootstrap if venv != None else None
+    if venv != None:
+        zip_extra_runfiles = ctx.runfiles([stage2_bootstrap]).merge(
+            venv.venv_runfiles,
         )
-        venv_runfiles = ctx.runfiles(venv.files_without_interpreter).merge(venv.lib_runfiles)
-        extra_runfiles = ctx.runfiles([stage2_bootstrap]).merge(venv_runfiles)
         zip_main = _create_zip_main(
             ctx,
             stage2_bootstrap = stage2_bootstrap,
             runtime_details = runtime_details,
-            venv = venv,
+            venv = raw_venv,
         )
     else:
-        stage2_bootstrap = None
-        venv_runfiles = None
-        extra_runfiles = ctx.runfiles()
-        zip_main = ctx.actions.declare_file(base_executable_name + ".temp", sibling = executable)
+        zip_extra_runfiles = ctx.runfiles()
+        zip_main = ctx.actions.declare_file(
+            base_executable_name + ".temp",
+            sibling = executable,
+        )
         _create_stage1_bootstrap(
             ctx,
             output = zip_main,
@@ -422,21 +477,20 @@ def _create_executable(
             runtime_details = runtime_details,
         )
 
-    zip_file = ctx.actions.declare_file(base_executable_name + ".zip", sibling = executable)
+    zip_file = ctx.actions.declare_file(
+        base_executable_name + ".zip",
+        sibling = executable,
+    )
     _create_zip_file(
         ctx,
         output = zip_file,
         zip_main = zip_main,
-        runfiles = runfiles_details.runfiles_without_exe.merge(extra_runfiles),
+        runfiles = runfiles_details.runfiles_without_exe.merge(
+            zip_extra_runfiles,
+        ),
     )
 
     extra_default_outputs = []
-
-    # NOTE: --build_python_zip defaults to true on Windows
-    build_zip_enabled = read_possibly_native_flag(ctx, "build_python_zip") and not is_windows
-    if is_windows:
-        # The legacy build_python_zip codepath isn't compatible with full venvs on Windows.
-        build_zip_enabled = False
 
     # When --build_python_zip is enabled, then the zip file becomes
     # one of the default outputs.
@@ -485,7 +539,10 @@ WARNING: Target: {}
 
         # On Windows, the main executable has an "exe" extension, so
         # here we re-use the un-extensioned name for the bootstrap output.
-        bootstrap_output = ctx.actions.declare_file(base_executable_name, sibling = executable)
+        bootstrap_output = ctx.actions.declare_file(
+            base_executable_name,
+            sibling = executable,
+        )
 
         # The launcher looks for the non-zip executable next to
         # itself, so add it to the default outputs.
@@ -502,7 +559,7 @@ WARNING: Target: {}
             zip_file = zip_file,
             stage2_bootstrap = stage2_bootstrap,
             runtime_details = runtime_details,
-            venv = venv,
+            venv = raw_venv,
         )
     elif bootstrap_output:
         _create_stage1_bootstrap(
@@ -514,7 +571,7 @@ WARNING: Target: {}
             is_for_zip = False,
             imports = imports,
             main_py = main_py,
-            venv = venv,
+            venv = raw_venv,
         )
     else:
         # Otherwise, this should be the Windows case of launcher + zip.
@@ -529,40 +586,499 @@ WARNING: Target: {}
                 build_zip_enabled = build_zip_enabled,
             ))
 
+    return ExecutableLauncher(
+        # depset[File]; additional default outputs produced by the launcher.
+        extra_default_outputs = depset(extra_default_outputs),
+        # dict[str, depset[File]]; output groups produced by the launcher.
+        output_groups = {"python_zip_file": depset([zip_file])},
+        # Internal markers used to validate handle consistency.
+        _venv = venv,
+        _is_launcher = True,
+    )
+
+def _validate_executable_ctx(executable_ctx, func_name):
+    if (
+        type(executable_ctx) != "struct" or
+        not hasattr(executable_ctx, "_internal")
+    ):
+        fail(
+            "{} requires an ExecutableContext passed to create_executable, got {}"
+                .format(func_name, type(executable_ctx)),
+        )
+    return executable_ctx._internal
+
+def create_default_venv(
+        executable_ctx,
+        *,
+        imports = None,
+        venv_symlinks = None,
+        extra_venv_runfiles = None):
+    """Creates `rules_python`'s default skeleton venv and stage-2 bootstrap.
+
+    May only be called once per target. Returns `None` on legacy runtimes
+    (`executable_ctx.is_legacy_runtime`).
+
+    Args:
+        executable_ctx: {type}`ExecutableContext` context passed to
+            `create_executable`.
+        imports: {type}`depset[str] | None` optional override for
+            `executable_ctx.imports`.
+        venv_symlinks: {type}`depset[VenvSymlinkEntry] | None` optional override
+            for `executable_ctx.venv_symlinks`.
+        extra_venv_runfiles: {type}`runfiles | None` optional runfiles merged
+            into the venv runfiles (and into the legacy `.zip`).
+
+    Returns:
+        {type}`ExecutableVenv | None` handle to pass to
+        {obj}`executable_backends.create_default_launcher` and
+        {obj}`PyExecutableBackendResult.venv`, or `None` on legacy runtimes.
+    """
+    state = _validate_executable_ctx(
+        executable_ctx,
+        "executable_backends.create_default_venv()",
+    )
+    if state.created["venv_called"]:
+        fail("executable_backends.create_default_venv() may only be called once")
+    if imports != None and not types.is_depset(imports):
+        fail("create_default_venv imports must be a depset or None, got {}"
+            .format(type(imports)))
+    if venv_symlinks != None and not types.is_depset(venv_symlinks):
+        fail(
+            "create_default_venv venv_symlinks must be a depset or None, " +
+            "got {}".format(type(venv_symlinks)),
+        )
+    if (
+        extra_venv_runfiles != None and
+        type(extra_venv_runfiles) != "runfiles"
+    ):
+        fail(
+            "create_default_venv extra_venv_runfiles must be a runfiles " +
+            "or None, got {}".format(type(extra_venv_runfiles)),
+        )
+    eff_imports = imports if imports != None else state.base_imports
+    venv = _create_default_venv_impl(
+        state.ctx,
+        executable = state.executable,
+        base_executable_name = state.base_executable_name,
+        coverage = state.coverage,
+        main_py = state.main_py,
+        imports = eff_imports,
+        runtime_details = state.runtime_details,
+        runfiles_details = state.runfiles_details,
+        extra_deps = state.extra_deps,
+        venv_symlinks = venv_symlinks,
+        extra_venv_runfiles = extra_venv_runfiles,
+    )
+    state.created["venv_called"] = True
+    state.created["venv"] = venv
+    return venv
+
+def create_default_launcher(executable_ctx, *, venv, imports = None):
+    """Creates `rules_python`'s default stage-1 launcher and legacy `.zip`.
+
+    May only be called once per target. Generates the stage-1 script,
+    executable zipapp (`--build_python_zip`), or Windows `.exe` plus sibling
+    bootstrap, along with the `python_zip_file` output group.
+
+    Args:
+        executable_ctx: {type}`ExecutableContext` context passed to
+            `create_executable`.
+        venv: {type}`ExecutableVenv | None` handle returned by
+            {obj}`executable_backends.create_default_venv` for this target, or
+            `None` on legacy runtimes.
+        imports: {type}`depset[str] | None` optional override for the imports
+            embedded in the launcher. Defaults to `venv.imports`, or to
+            `executable_ctx.imports` on legacy runtimes.
+
+    Returns:
+        {type}`ExecutableLauncher` handle to pass to
+        {obj}`PyExecutableBackendResult.launcher`.
+    """
+    state = _validate_executable_ctx(
+        executable_ctx,
+        "executable_backends.create_default_launcher()",
+    )
+    if state.created["launcher_called"]:
+        fail(
+            "executable_backends.create_default_launcher() may only be " +
+            "called once",
+        )
+    if venv != None and (type(venv) != "struct" or not hasattr(venv, "_raw")):
+        fail(
+            "create_default_launcher venv must be a handle returned by " +
+            "executable_backends.create_default_venv() or None, got {}".format(
+                type(venv),
+            ),
+        )
+    if (
+        venv != None and
+        (not state.created["venv_called"] or venv != state.created["venv"])
+    ):
+        fail(
+            "create_default_launcher venv must be the handle returned by " +
+            "executable_backends.create_default_venv() for this target",
+        )
+    if venv == None and not state.is_legacy_runtime:
+        fail(
+            "create_default_launcher requires venv from " +
+            "executable_backends.create_default_venv() on non-legacy runtimes",
+        )
+    if imports != None and not types.is_depset(imports):
+        fail(
+            "create_default_launcher imports must be a depset or None, " +
+            "got {}".format(type(imports)),
+        )
+    if imports != None:
+        eff_imports = imports
+    elif venv != None:
+        eff_imports = venv.imports
+    else:
+        eff_imports = state.base_imports
+    launcher = _create_default_launcher_impl(
+        state.ctx,
+        executable = state.executable,
+        base_executable_name = state.base_executable_name,
+        coverage = state.coverage,
+        is_windows = state.is_windows,
+        build_zip_enabled = state.build_zip_enabled,
+        main_py = state.main_py,
+        imports = eff_imports,
+        runtime_details = state.runtime_details,
+        runfiles_details = state.runfiles_details,
+        venv = venv,
+    )
+    state.created["launcher_called"] = True
+    state.created["launcher"] = launcher
+    return launcher
+
+def create_default_executable(executable_ctx):
+    """Creates `rules_python`'s default virtual environment and launcher.
+
+    Call this when a backend declines to handle a target or wants to wrap the
+    default executable with additional outputs or output groups.
+
+    Args:
+        executable_ctx: {type}`ExecutableContext` context passed to
+            `create_executable`.
+
+    Returns:
+        {type}`PyExecutableBackendResult` populated with the default venv and
+        launcher handles.
+    """
+    _validate_executable_ctx(
+        executable_ctx,
+        "executable_backends.create_default_executable()",
+    )
+    venv = create_default_venv(executable_ctx)
+    return PyExecutableBackendResult(
+        venv = venv,
+        launcher = create_default_launcher(executable_ctx, venv = venv),
+    )
+
+def executable_backend_runfiles_root_path(executable_ctx, short_path):
+    """Converts a `File.short_path` to a runfiles-root-relative path.
+
+    Args:
+        executable_ctx: {type}`ExecutableContext` context passed to
+            `create_executable`.
+        short_path: {type}`str` `File.short_path` to resolve.
+
+    Returns:
+        {type}`str` runfiles-root-relative path (`<repo>/<path>`).
+    """
+    state = _validate_executable_ctx(
+        executable_ctx,
+        "executable_backends.runfiles_root_path()",
+    )
+    if not types.is_string(short_path):
+        fail(
+            "runfiles_root_path short_path must be a string, got {}".format(
+                type(short_path),
+            ),
+        )
+    return runfiles_root_path(state.ctx, short_path)
+
+def _get_executable_backend(ctx):
+    if EXECUTABLE_BACKEND_TOOLCHAIN_TYPE not in ctx.toolchains:
+        return None
+    tc = ctx.toolchains[EXECUTABLE_BACKEND_TOOLCHAIN_TYPE]
+    if tc == None:
+        return None
+    if not hasattr(tc, "executable_backend"):
+        fail("Toolchain for {} must provide ToolchainInfo(executable_backend = ...)"
+            .format(EXECUTABLE_BACKEND_TOOLCHAIN_TYPE))
+    return tc.executable_backend
+
+def _get_exec_tools(ctx):
+    if EXEC_TOOLS_TOOLCHAIN_TYPE not in ctx.toolchains:
+        return None
+    tc = ctx.toolchains[EXEC_TOOLS_TOOLCHAIN_TYPE]
+    return tc.exec_tools if tc != None else None
+
+def _collect_backend_dep_data(ctx, extra_deps):
+    venv_symlinks = []
+    backend_data = []
+    for dep in collect_deps(ctx, extra_deps):
+        if PyInfo not in dep:
+            continue
+        info = dep[PyInfo]
+        if hasattr(info, "venv_symlinks"):
+            venv_symlinks.append(info.venv_symlinks)
+        if hasattr(info, "backend_data"):
+            backend_data.append(info.backend_data)
+    return depset(transitive = venv_symlinks), depset(transitive = backend_data)
+
+def _new_executable_ctx(
+        ctx,
+        *,
+        coverage,
+        executable,
+        base_executable_name,
+        is_windows,
+        build_zip_enabled,
+        main_py,
+        imports,
+        runtime_details,
+        runfiles_details,
+        extra_deps,
+        collect_backend_inputs):
+    """Builds the `ExecutableContext` passed to executable backends."""
+    runtime = runtime_details.effective_runtime
+    is_legacy_runtime = not (
+        runtime and hasattr(runtime, "stage2_bootstrap_template")
+    )
+    interpreter_is_runfile = bool(runtime and runtime.interpreter)
+    base_imports = imports
+
+    if collect_backend_inputs:
+        venv_symlinks, backend_data = _collect_backend_dep_data(ctx, extra_deps)
+        exec_tools = _get_exec_tools(ctx)
+    else:
+        venv_symlinks = depset()
+        backend_data = depset()
+        exec_tools = None
+
+    created = {
+        "launcher": None,
+        "launcher_called": False,
+        "venv": None,
+        "venv_called": False,
+    }
+    internal = struct(
+        ctx = ctx,
+        executable = executable,
+        base_executable_name = base_executable_name,
+        is_windows = is_windows,
+        build_zip_enabled = build_zip_enabled,
+        is_legacy_runtime = is_legacy_runtime,
+        coverage = coverage,
+        main_py = main_py,
+        base_imports = base_imports,
+        runtime_details = runtime_details,
+        runfiles_details = runfiles_details,
+        extra_deps = extra_deps,
+        created = created,
+    )
+
+    executable_ctx = ExecutableContext(
+        executable = executable,
+        base_executable_name = base_executable_name,
+        is_windows = is_windows,
+        is_tool_config = _is_tool_config(ctx),
+        build_zip_enabled = build_zip_enabled,
+        runtime = runtime,
+        is_legacy_runtime = is_legacy_runtime,
+        interpreter_path = runtime_details.executable_interpreter_path,
+        interpreter_is_runfile = interpreter_is_runfile,
+        main_py = main_py,
+        main_module = ctx.attr.main_module,
+        interpreter_args = ctx.attr.interpreter_args,
+        imports = base_imports,
+        venv_symlinks = venv_symlinks,
+        backend_data = backend_data,
+        app_runfiles = runfiles_details.app_runfiles,
+        exec_tools = exec_tools,
+        exec_tools_toolchain_type = EXEC_TOOLS_TOOLCHAIN_TYPE,
+        executable_backend_toolchain_type = EXECUTABLE_BACKEND_TOOLCHAIN_TYPE,
+        _internal = internal,
+    )
+    return executable_ctx, created
+
+def _validate_backend_handles(res, created):
+    """Enforces consistency between helper calls and PyExecutableBackendResult."""
+    if res.launcher != None:
+        if not created["launcher_called"] or res.launcher != created["launcher"]:
+            fail(
+                "PyExecutableBackendResult.launcher must be the handle " +
+                "returned by executable_backends.create_default_launcher() " +
+                "for this target",
+            )
+        if res.venv != res.launcher._venv:
+            fail(
+                "PyExecutableBackendResult.venv must match the venv passed " +
+                "to executable_backends.create_default_launcher()",
+            )
+    elif created["launcher_called"]:
+        fail(
+            "create_executable called create_default_launcher() but returned " +
+            "PyExecutableBackendResult with launcher = None",
+        )
+
+    if res.venv != None:
+        if not created["venv_called"] or res.venv != created["venv"]:
+            fail(
+                "PyExecutableBackendResult.venv must be the handle returned " +
+                "by executable_backends.create_default_venv() for this target",
+            )
+    elif created["venv"] != None:
+        fail(
+            "create_executable called create_default_venv() but returned " +
+            "PyExecutableBackendResult with venv = None",
+        )
+
+def _assemble_exec_result(ctx, *, runfiles_details, res):
+    """Assembles the final executable struct from a PyExecutableBackendResult."""
+    venv = res.venv
+    launcher = res.launcher
+    raw_venv = venv._raw if venv != None else None
+    effective_stage2 = venv.stage2_bootstrap if venv != None else None
+
+    venv_runfiles = venv.venv_runfiles if venv != None else None
+
     app_runfiles = builders.RunfilesBuilder()
     app_runfiles.add(runfiles_details.app_runfiles)
-    if venv_runfiles:
+    if venv_runfiles != None:
         app_runfiles.add(venv_runfiles)
+
+    if effective_stage2 != None:
+        assembled_extra_runfiles = ctx.runfiles([effective_stage2])
+    else:
+        assembled_extra_runfiles = ctx.runfiles()
+    if venv_runfiles != None:
+        assembled_extra_runfiles = assembled_extra_runfiles.merge(venv_runfiles)
+    if res.extra_runfiles != None:
+        assembled_extra_runfiles = assembled_extra_runfiles.merge(
+            res.extra_runfiles,
+        )
 
     # The interpreter is added this late in the process so that it isn't
     # added to the zipped files.
-    if venv and venv.interpreter_runfiles:
-        extra_runfiles = extra_runfiles.merge(venv.interpreter_runfiles)
+    if raw_venv != None and raw_venv.interpreter_runfiles != None:
+        assembled_extra_runfiles = assembled_extra_runfiles.merge(
+            raw_venv.interpreter_runfiles,
+        )
+
+    assembled_default_outputs = builders.DepsetBuilder()
+    if launcher != None and launcher.extra_default_outputs != None:
+        assembled_default_outputs.add(launcher.extra_default_outputs)
+    if res.extra_default_outputs != None:
+        assembled_default_outputs.add(res.extra_default_outputs)
+
+    assembled_output_groups = {}
+    if launcher != None and launcher.output_groups != None:
+        for k, v in launcher.output_groups.items():
+            assembled_output_groups[k] = v
+    if res.output_groups != None:
+        for k, v in res.output_groups.items():
+            if k in assembled_output_groups:
+                assembled_output_groups[k] = depset(
+                    transitive = [assembled_output_groups[k], v],
+                )
+            else:
+                assembled_output_groups[k] = v
+
     return struct(
         # depset[File] of additional files that should be included as default
         # outputs.
-        extra_default_outputs = depset(extra_default_outputs),
+        extra_default_outputs = assembled_default_outputs.build(),
         # dict[str, depset[File]]; additional output groups that should be
         # returned.
-        output_groups = {"python_zip_file": depset([zip_file])},
+        output_groups = assembled_output_groups,
         # runfiles; additional runfiles to include.
-        extra_runfiles = extra_runfiles,
+        extra_runfiles = assembled_extra_runfiles,
         # File|None; the stage2 bootstrap file, if any
-        stage2_bootstrap = stage2_bootstrap,
+        stage2_bootstrap = effective_stage2,
         # runfiles; runfiles for the app itself (e.g its deps, but no Python
         # runtime files)
         app_runfiles = app_runfiles.build(ctx),
         # depset[ExplicitSymlink]None; symlinks that should be created in
         # the venv to augment app_runfiles
-        venv_app_symlinks = venv.lib_symlinks if venv else None,
+        venv_app_symlinks = raw_venv.lib_symlinks if raw_venv else None,
         # File|None; the venv `bin/python3` file, if any.
-        venv_python_exe = venv.interpreter if venv else None,
+        venv_python_exe = raw_venv.interpreter if raw_venv else None,
         # runfiles|None; runfiles in the venv for the interpreter
-        venv_interpreter_runfiles = venv.interpreter_runfiles if venv else None,
+        venv_interpreter_runfiles = (
+            raw_venv.interpreter_runfiles if raw_venv else None
+        ),
         # runfiles|None; runfiles in the venv for the application
         venv_runfiles = venv_runfiles,
         # depset[ExplicitSymlink]|None; symlinks that should be created
-        venv_interpreter_symlinks = venv.interpreter_symlinks if venv else None,
+        venv_interpreter_symlinks = (
+            raw_venv.interpreter_symlinks if raw_venv else None
+        ),
+    )
+
+def _create_executable(
+        ctx,
+        *,
+        coverage,
+        executable,
+        main_py,
+        imports,
+        is_test,
+        runtime_details,
+        cc_details,
+        native_deps_details,
+        runfiles_details,
+        extra_deps):
+    _ = cc_details, is_test, native_deps_details  # @unused
+
+    is_windows = is_windows_platform(ctx)
+
+    if is_windows:
+        if not executable.extension == "exe":
+            fail("Should not happen: somehow we are generating a non-.exe file on windows")
+        base_executable_name = executable.basename[0:-4]
+    else:
+        base_executable_name = executable.basename
+
+    # NOTE: --build_python_zip defaults to true on Windows, but the legacy
+    # build_python_zip codepath isn't compatible with full venvs on Windows.
+    build_zip_enabled = (
+        read_possibly_native_flag(ctx, "build_python_zip") and not is_windows
+    )
+
+    backend = _get_executable_backend(ctx)
+    has_callback = bool(backend != None and backend.create_executable != None)
+    executable_ctx, created = _new_executable_ctx(
+        ctx,
+        coverage = coverage,
+        executable = executable,
+        base_executable_name = base_executable_name,
+        is_windows = is_windows,
+        build_zip_enabled = build_zip_enabled,
+        main_py = main_py,
+        imports = imports,
+        runtime_details = runtime_details,
+        runfiles_details = runfiles_details,
+        extra_deps = extra_deps,
+        collect_backend_inputs = has_callback,
+    )
+
+    if has_callback:
+        res = backend.create_executable(
+            ctx = ctx,
+            backend = backend,
+            executable_ctx = executable_ctx,
+        )
+        res = validate_backend_result(res)
+        _validate_backend_handles(res, created)
+    else:
+        res = create_default_executable(executable_ctx)
+    return _assemble_exec_result(
+        ctx,
+        runfiles_details = runfiles_details,
+        res = res,
     )
 
 def _create_zip_main(ctx, *, stage2_bootstrap, runtime_details, venv):
@@ -601,7 +1117,8 @@ def _create_venv(
         runtime_details,
         add_runfiles_root_to_sys_path,
         extra_deps,
-        coverage):
+        coverage,
+        venv_symlinks = None):
     venv_ctx_rel_root = "_{}.venv".format(output_prefix.lstrip("_"))
     runtime = runtime_details.effective_runtime
     if runtime.interpreter:
@@ -664,6 +1181,7 @@ def _create_venv(
         ctx,
         deps = collect_deps(ctx, extra_deps),
         venv_dir_map = venv_dir_map,
+        venv_symlinks = venv_symlinks,
     )
 
     files_without_interpreter = [pth, site_init] + venv_app_files.venv_files
@@ -687,6 +1205,10 @@ def _create_venv(
         files_without_interpreter = files_without_interpreter,
         # string; venv-relative path to the site-packages directory.
         venv_site_packages = venv_details.site_packages,
+        # string; venv-relative path to the bin/Scripts directory.
+        bin_dir = venv_details.bin_dir,
+        # string; venv-relative path to the include/Include directory.
+        include_dir = venv_details.include_dir,
         # string; runfiles-root relative path to venv root.
         venv_root = runfiles_root_path(
             ctx,
@@ -2434,6 +2956,7 @@ def create_executable_rule_builder(implementation, **kwargs):
         toolchains = [
             ruleb.ToolchainType(TOOLCHAIN_TYPE),
             ruleb.ToolchainType(EXEC_TOOLS_TOOLCHAIN_TYPE, mandatory = False),
+            ruleb.ToolchainType(EXECUTABLE_BACKEND_TOOLCHAIN_TYPE, mandatory = False),
             ruleb.ToolchainType(CC_TOOLCHAIN_TYPE, mandatory = False),
             ruleb.ToolchainType(SHRUBBERY_TOOLCHAIN_TYPE, mandatory = False),
         ] + ([ruleb.ToolchainType(LAUNCHER_MAKER_TOOLCHAIN_TYPE)] if rp_config.bazel_9_or_later else []),
