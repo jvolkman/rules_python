@@ -1,0 +1,35 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+py_test(
+    name = "indexed_test",
+    srcs = ["import_index_test.py"],
+    config_settings = {"//backend:mode": "indexed"},
+    env = {"EXPECTED_MODE": "indexed"},
+    main = "import_index_test.py",
+    deps = [
+        "//libs/alpha:alpha_lib",
+        "//libs/beta:beta_lib",
+        "//libs/ns_one",
+        "//libs/ns_two",
+    ],
+)
+
+py_test(
+    name = "stock_test",
+    srcs = ["import_index_test.py"],
+    config_settings = {"//backend:mode": "stock"},
+    env = {"EXPECTED_MODE": "stock"},
+    main = "import_index_test.py",
+    deps = [
+        "//libs/alpha:alpha_lib",
+        "//libs/beta:beta_lib",
+        "//libs/ns_one",
+        "//libs/ns_two",
+    ],
+)
+
+py_test(
+    name = "fallback_test",
+    srcs = ["fallback_test.py"],
+    main = "fallback_test.py",
+)

@@ -1,0 +1,8 @@
+common --enable_bzlmod
+common --lockfile_mode=update
+common --enable_platform_specific_config
+
+build --enable_runfiles
+test --test_output=errors --enable_runfiles
+
+import %workspace%/../downloader_cfg.bazelrc

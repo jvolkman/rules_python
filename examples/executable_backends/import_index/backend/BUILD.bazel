@@ -1,0 +1,29 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load(":backend.bzl", "import_index_backend_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "build_index.py",
+    "import_index.pth",
+    "import_index_runtime.py",
+])
+
+string_flag(
+    name = "mode",
+    build_setting_default = "indexed",
+    values = [
+        "indexed",
+        "stock",
+    ],
+)
+
+import_index_backend_toolchain(
+    name = "backend_impl",
+)
+
+toolchain(
+    name = "toolchain",
+    toolchain = ":backend_impl",
+    toolchain_type = "@rules_python//python:executable_backend_toolchain_type",
+)

@@ -1,0 +1,119 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+
+package(default_visibility = ["//visibility:public"])
+
+py_library(
+    name = "greeter",
+    srcs = [
+        "__init__.py",
+        "greeter.py",
+    ],
+    deps = ["@pip//packaging"],
+)
+
+py_binary(
+    name = "demo",
+    srcs = ["demo_bin.py"],
+    main = "demo_bin.py",
+    deps = [":greeter"],
+)
+
+py_binary(
+    name = "demo_stock",
+    srcs = ["demo_bin.py"],
+    config_settings = {
+        "//launcher:mode": "stock",
+    },
+    main = "demo_bin.py",
+    deps = [":greeter"],
+)
+
+py_binary(
+    name = "demo_recreate",
+    srcs = ["demo_bin.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+        "@rules_python//python/config_settings:venvs_use_declare_symlink": "no",
+    },
+    main = "demo_bin.py",
+    deps = [":greeter"],
+)
+
+py_binary(
+    name = "demo_opt",
+    srcs = ["demo_bin.py"],
+    interpreter_args = ["-O"],
+    main = "demo_bin.py",
+    deps = [":greeter"],
+)
+
+py_binary(
+    name = "sigterm_native",
+    srcs = ["sigterm_bin.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+    },
+    main = "sigterm_bin.py",
+)
+
+py_binary(
+    name = "sigterm_recreate",
+    srcs = ["sigterm_bin.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+        "@rules_python//python/config_settings:venvs_use_declare_symlink": "no",
+    },
+    main = "sigterm_bin.py",
+)
+
+py_binary(
+    name = "trivial_native",
+    srcs = ["trivial_bin.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+        "@rules_python//python/config_settings:bootstrap_impl": "script",
+    },
+    main = "trivial_bin.py",
+)
+
+py_binary(
+    name = "trivial_stock_script",
+    srcs = ["trivial_bin.py"],
+    config_settings = {
+        "//launcher:mode": "stock",
+        "@rules_python//python/config_settings:bootstrap_impl": "script",
+    },
+    main = "trivial_bin.py",
+)
+
+py_binary(
+    name = "trivial_stock_system_python",
+    srcs = ["trivial_bin.py"],
+    config_settings = {
+        "//launcher:mode": "stock",
+        "@rules_python//python/config_settings:bootstrap_impl": "system_python",
+    },
+    main = "trivial_bin.py",
+)
+
+py_binary(
+    name = "trivial_recreate_native",
+    srcs = ["trivial_bin.py"],
+    config_settings = {
+        "//launcher:mode": "native",
+        "@rules_python//python/config_settings:bootstrap_impl": "script",
+        "@rules_python//python/config_settings:venvs_use_declare_symlink": "no",
+    },
+    main = "trivial_bin.py",
+)
+
+py_binary(
+    name = "trivial_recreate_stock_script",
+    srcs = ["trivial_bin.py"],
+    config_settings = {
+        "//launcher:mode": "stock",
+        "@rules_python//python/config_settings:bootstrap_impl": "script",
+        "@rules_python//python/config_settings:venvs_use_declare_symlink": "no",
+    },
+    main = "trivial_bin.py",
+)

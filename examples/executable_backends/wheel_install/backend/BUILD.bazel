@@ -1,0 +1,15 @@
+load(":backend.bzl", "wheel_install_backend_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["install_wheels.py"])
+
+wheel_install_backend_toolchain(
+    name = "backend_impl",
+)
+
+toolchain(
+    name = "toolchain",
+    toolchain = ":backend_impl",
+    toolchain_type = "@rules_python//python:executable_backend_toolchain_type",
+)

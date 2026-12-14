@@ -1,0 +1,32 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+
+package(default_visibility = ["//visibility:public"])
+
+py_library(
+    name = "stock_helper",
+    srcs = [
+        "__init__.py",
+        "stock_helper.py",
+    ],
+)
+
+py_library(
+    name = "greeter",
+    srcs = [
+        "__init__.py",
+        "greeter.py",
+    ],
+    deps = [
+        ":stock_helper",
+        "//wheels:ns_alpha",
+        "//wheels:ns_beta",
+        "//wheels:packaging",
+    ],
+)
+
+py_binary(
+    name = "demo",
+    srcs = ["demo.py"],
+    main = "demo.py",
+    deps = [":greeter"],
+)

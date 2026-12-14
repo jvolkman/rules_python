@@ -1,0 +1,14 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+py_test(
+    name = "wheel_install_test",
+    srcs = ["wheel_install_test.py"],
+    main = "wheel_install_test.py",
+    deps = ["//app:greeter"],
+)
+
+py_test(
+    name = "fallback_test",
+    srcs = ["fallback_test.py"],
+    main = "fallback_test.py",
+)

@@ -1,0 +1,11 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "alpha_lib",
+    srcs = [
+        "src/alpha_lib/__init__.py",
+        "src/alpha_lib/math_util.py",
+    ],
+    imports = ["src"],
+    visibility = ["//visibility:public"],
+)
