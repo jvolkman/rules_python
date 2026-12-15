@@ -1,0 +1,28 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load(":backend.bzl", "dir_wheel_backend_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+string_flag(
+    name = "mode",
+    build_setting_default = "merge",
+    values = [
+        "merge",
+        "stock",
+    ],
+)
+
+exports_files([
+    "merge_wheels.py",
+    "unpack_wheel.py",
+])
+
+dir_wheel_backend_toolchain(
+    name = "backend_impl",
+)
+
+toolchain(
+    name = "toolchain",
+    toolchain = ":backend_impl",
+    toolchain_type = "@rules_python//python:executable_backend_toolchain_type",
+)

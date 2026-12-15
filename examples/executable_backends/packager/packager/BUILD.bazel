@@ -1,0 +1,58 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@rules_python//python:defs.bzl", "py_binary")
+load(":backend.bzl", "packager_backend_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+string_flag(
+    name = "packager",
+    build_setting_default = "none",
+    values = [
+        "none",
+        "pex",
+        "shiv",
+    ],
+)
+
+string_flag(
+    name = "mode",
+    build_setting_default = "addon",
+    values = [
+        "addon",
+        "replace",
+    ],
+)
+
+exports_files([
+    "assemble_site.py",
+    "launcher.sh.tpl",
+])
+
+py_binary(
+    name = "assemble_site_tool",
+    srcs = ["assemble_site.py"],
+    main = "assemble_site.py",
+)
+
+py_binary(
+    name = "build_pex_tool",
+    srcs = ["build_pex.py"],
+    main = "build_pex.py",
+)
+
+py_binary(
+    name = "build_shiv_tool",
+    srcs = ["build_shiv.py"],
+    main = "build_shiv.py",
+)
+
+packager_backend_toolchain(
+    name = "toolchain_impl",
+)
+
+toolchain(
+    name = "toolchain",
+    target_settings = ["@rules_python//python/config_settings:is_target_config"],
+    toolchain = ":toolchain_impl",
+    toolchain_type = "@rules_python//python:executable_backend_toolchain_type",
+)

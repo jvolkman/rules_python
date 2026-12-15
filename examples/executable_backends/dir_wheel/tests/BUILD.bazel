@@ -1,0 +1,59 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+[
+    py_test(
+        name = "direct_{}_test".format(mode),
+        srcs = ["direct_test.py"],
+        config_settings = {
+            "//backend:mode": mode,
+        },
+        env = {
+            "EXPECT_MODE": mode,
+        },
+        main = "direct_test.py",
+        deps = ["//app:greeter"],
+    )
+    for mode in [
+        "merge",
+        "stock",
+    ]
+]
+
+[
+    py_test(
+        name = "split_pkg_{}_test".format(mode),
+        srcs = ["split_pkg_test.py"],
+        config_settings = {
+            "//backend:mode": mode,
+        },
+        env = {
+            "EXPECT_MODE": mode,
+        },
+        main = "split_pkg_test.py",
+        deps = [
+            "//wheels:split_a",
+            "//wheels:split_b",
+        ],
+    )
+    for mode in [
+        "merge",
+        "stock",
+    ]
+]
+
+py_test(
+    name = "fallback_test",
+    srcs = ["fallback_test.py"],
+    main = "fallback_test.py",
+    deps = ["//app:stock_helper"],
+)
+
+py_test(
+    name = "merge_wheels_test",
+    srcs = ["merge_wheels_test.py"],
+    data = ["//backend:merge_wheels.py"],
+    env = {
+        "MERGE_SCRIPT": "$(rootpath //backend:merge_wheels.py)",
+    },
+    main = "merge_wheels_test.py",
+)

@@ -1,0 +1,46 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("//backend:wheel_dep.bzl", "wheel_dep")
+
+package(default_visibility = ["//visibility:public"])
+
+py_binary(
+    name = "build_local_wheel",
+    srcs = ["build_local_wheel.py"],
+    main = "build_local_wheel.py",
+)
+
+genrule(
+    name = "hello_pkg_whl",
+    outs = ["hello_pkg-0.1.0-py3-none-any.whl"],
+    cmd = "$(execpath :build_local_wheel) $@",
+    tools = [":build_local_wheel"],
+)
+
+wheel_dep(
+    name = "packaging",
+    whl = "@packaging_whl//file",
+)
+
+wheel_dep(
+    name = "hello_pkg",
+    whl = ":hello_pkg_whl",
+)
+
+py_library(
+    name = "greeter",
+    srcs = [
+        "__init__.py",
+        "greeter.py",
+    ],
+    deps = [
+        ":hello_pkg",
+        ":packaging",
+    ],
+)
+
+py_binary(
+    name = "demo",
+    srcs = ["demo.py"],
+    main = "demo.py",
+    deps = [":greeter"],
+)

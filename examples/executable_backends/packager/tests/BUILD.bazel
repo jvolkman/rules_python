@@ -1,0 +1,151 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+
+_PACKAGERS = [
+    "none",
+    "pex",
+    "shiv",
+]
+
+_MODES = [
+    "addon",
+    "replace",
+]
+
+# 1. Direct py_test across all 6 cells of {none, pex, shiv} x {addon, replace}.
+[
+    py_test(
+        name = "direct_{}_{}_test".format(packager, mode),
+        srcs = ["direct_test.py"],
+        config_settings = {
+            "//packager:mode": mode,
+            "//packager:packager": packager,
+        },
+        env = {
+            "EXPECT_MODE": mode,
+            "EXPECT_PACKAGER": packager,
+        },
+        main = "direct_test.py",
+        deps = ["//app:greeter"],
+    )
+    for packager in _PACKAGERS
+    for mode in _MODES
+]
+
+# 2. Transitioned py_binary targets for main.py across all 6 cells.
+[
+    py_binary(
+        name = "bin_{}_{}_main".format(packager, mode),
+        srcs = ["//app:main.py"],
+        config_settings = {
+            "//packager:mode": mode,
+            "//packager:packager": packager,
+        },
+        main = "//app:main.py",
+        deps = ["//app:greeter"],
+    )
+    for packager in _PACKAGERS
+    for mode in _MODES
+]
+
+# 3. Transitioned py_binary targets for main_module across pex/shiv x addon/replace.
+[
+    py_binary(
+        name = "bin_{}_{}_module".format(packager, mode),
+        srcs = ["//app:cli.py"],
+        config_settings = {
+            "//packager:mode": mode,
+            "//packager:packager": packager,
+        },
+        main_module = "app.cli",
+        deps = ["//app:greeter"],
+    )
+    for packager in [
+        "pex",
+        "shiv",
+    ]
+    for mode in _MODES
+]
+
+# Extract OutputGroupInfo["packaged_app"] for standalone & reproducibility checks.
+[
+    filegroup(
+        name = "pkg_{}_{}_{}".format(packager, mode, entry),
+        srcs = [":bin_{}_{}_{}".format(packager, mode, entry)],
+        output_group = "packaged_app",
+    )
+    for packager in [
+        "pex",
+        "shiv",
+    ]
+    for mode in _MODES
+    for entry in [
+        "main",
+        "module",
+    ]
+]
+
+py_test(
+    name = "matrix_test",
+    srcs = ["matrix_test.py"],
+    data = [
+        ":bin_none_addon_main",
+        ":bin_none_replace_main",
+        ":bin_pex_addon_main",
+        ":bin_pex_addon_module",
+        ":bin_pex_replace_main",
+        ":bin_pex_replace_module",
+        ":bin_shiv_addon_main",
+        ":bin_shiv_addon_module",
+        ":bin_shiv_replace_main",
+        ":bin_shiv_replace_module",
+    ],
+    env = {
+        "BIN_NONE_ADDON_MAIN": "$(rootpath :bin_none_addon_main)",
+        "BIN_NONE_REPLACE_MAIN": "$(rootpath :bin_none_replace_main)",
+        "BIN_PEX_ADDON_MAIN": "$(rootpath :bin_pex_addon_main)",
+        "BIN_PEX_ADDON_MODULE": "$(rootpath :bin_pex_addon_module)",
+        "BIN_PEX_REPLACE_MAIN": "$(rootpath :bin_pex_replace_main)",
+        "BIN_PEX_REPLACE_MODULE": "$(rootpath :bin_pex_replace_module)",
+        "BIN_SHIV_ADDON_MAIN": "$(rootpath :bin_shiv_addon_main)",
+        "BIN_SHIV_ADDON_MODULE": "$(rootpath :bin_shiv_addon_module)",
+        "BIN_SHIV_REPLACE_MAIN": "$(rootpath :bin_shiv_replace_main)",
+        "BIN_SHIV_REPLACE_MODULE": "$(rootpath :bin_shiv_replace_module)",
+    },
+    main = "matrix_test.py",
+)
+
+py_test(
+    name = "standalone_addon_test",
+    srcs = ["standalone_addon_test.py"],
+    data = [
+        ":pkg_pex_addon_main",
+        ":pkg_pex_addon_module",
+        ":pkg_pex_replace_main",
+        ":pkg_pex_replace_module",
+        ":pkg_shiv_addon_main",
+        ":pkg_shiv_addon_module",
+        ":pkg_shiv_replace_main",
+        ":pkg_shiv_replace_module",
+    ],
+    env = {
+        "PKG_PEX_ADDON_MAIN": "$(rootpath :pkg_pex_addon_main)",
+        "PKG_PEX_ADDON_MODULE": "$(rootpath :pkg_pex_addon_module)",
+        "PKG_PEX_REPLACE_MAIN": "$(rootpath :pkg_pex_replace_main)",
+        "PKG_PEX_REPLACE_MODULE": "$(rootpath :pkg_pex_replace_module)",
+        "PKG_SHIV_ADDON_MAIN": "$(rootpath :pkg_shiv_addon_main)",
+        "PKG_SHIV_ADDON_MODULE": "$(rootpath :pkg_shiv_addon_module)",
+        "PKG_SHIV_REPLACE_MAIN": "$(rootpath :pkg_shiv_replace_main)",
+        "PKG_SHIV_REPLACE_MODULE": "$(rootpath :pkg_shiv_replace_module)",
+    },
+    main = "standalone_addon_test.py",
+)
+
+py_test(
+    name = "assemble_site_test",
+    srcs = ["assemble_site_test.py"],
+    data = ["//packager:assemble_site.py"],
+    env = {
+        "ASSEMBLE_SCRIPT": "$(rootpath //packager:assemble_site.py)",
+    },
+    main = "assemble_site_test.py",
+)

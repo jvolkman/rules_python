@@ -1,0 +1,13 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+py_binary(
+    name = "demo",
+    srcs = ["demo.py"],
+    main = "demo.py",
+    deps = [
+        "//libs/alpha:alpha_lib",
+        "//libs/beta:beta_lib",
+        "//libs/ns_one",
+        "//libs/ns_two",
+    ],
+)
