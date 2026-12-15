@@ -31,6 +31,19 @@ rule.
 ::::
 :::
 
+:::{bzl:target} executable_backend_toolchain_type
+
+Optional toolchain type for customizing `py_binary` and `py_test` virtual
+environment and executable creation via {obj}`PyExecutableBackendInfo`.
+
+Toolchains registered for this type return
+`platform_common.ToolchainInfo(executable_backend = PyExecutableBackendInfo(...))`.
+See {doc}`/howto/executable-backends` for usage patterns.
+
+::::{versionadded} VERSION_NEXT_FEATURE
+::::
+:::
+
 :::{bzl:target} current_py_toolchain
 
 Helper target to resolve to the consumer's current Python toolchain. This target

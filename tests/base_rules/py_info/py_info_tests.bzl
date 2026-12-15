@@ -15,8 +15,11 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
+load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", rt_util = "util")
+load("//python:features.bzl", "features")
 load("//python:py_info.bzl", "PyInfo", "VenvSymlinkKind")
+load("//python:py_library.bzl", "py_library")
 load("//python/private:py_info.bzl", "PyInfoBuilder")  # buildifier: disable=bzl-visibility
 load("//python/private:reexports.bzl", "BuiltinPyInfo")  # buildifier: disable=bzl-visibility
 load("//tests/support:py_info_subject.bzl", "py_info_subject")
@@ -379,6 +382,238 @@ def _test_py_info_builder_impl(env, targets):
     env.expect.that_bool(builder.get_uses_shared_libraries()).equals(False)
 
 _tests.append(_test_py_info_builder)
+
+_ExtOneInfo = provider(
+    doc = "Test extension provider for PyInfo.extensions.",
+    fields = ["tag", "files"],
+)
+_ExtTwoInfo, _raw_ext_two = provider(
+    doc = "Test extension provider with custom init for PyInfo.extensions.",
+    fields = ["name"],
+    init = lambda *, name: {"name": name},
+)
+_ = _raw_ext_two  # @unused
+
+def _provide_extension_impl(ctx):
+    builder = PyInfoBuilder.new()
+    builder.add_extension(
+        _ExtOneInfo,
+        _ExtOneInfo(tag = ctx.attr.tag, files = depset(ctx.files.data_files)),
+    )
+    return [
+        DefaultInfo(files = depset(ctx.files.data_files)),
+        builder.build(),
+    ]
+
+_provide_extension = rule(
+    implementation = _provide_extension_impl,
+    attrs = {
+        "data_files": attr.label_list(allow_files = True),
+        "tag": attr.string(mandatory = True),
+    },
+)
+
+def _test_extensions_builder_and_merge(name):
+    rt_util.helper_target(
+        native.filegroup,
+        name = name + "_files",
+        srcs = ["trans.py", "direct.pyc"],
+    )
+    analysis_test(
+        name = name,
+        target = name + "_files",
+        impl = _test_extensions_builder_and_merge_impl,
+    )
+
+def _test_extensions_builder_and_merge_impl(env, target):
+    file_a, file_b = target[DefaultInfo].files.to_list()
+
+    env.expect.that_bool(features.py_info_extensions).equals(True)
+
+    b1 = PyInfoBuilder.new()
+    b1.add_extension(
+        _ExtOneInfo,
+        _ExtOneInfo(tag = "one", files = depset([file_a])),
+    )
+    b1.add_extension(_ExtTwoInfo, _ExtTwoInfo(name = "init_provider"))
+    p1 = b1.build()
+
+    b2 = PyInfoBuilder.new()
+    b2.merge(p1)
+    b2.add_extension(
+        _ExtOneInfo,
+        depset([_ExtOneInfo(tag = "two", files = depset([file_b]))]),
+    )
+    p2 = b2.build()
+
+    env.expect.that_collection(
+        [e.tag for e in p2.extensions[_ExtOneInfo].to_list()],
+    ).contains_exactly(["one", "two"])
+    env.expect.that_collection(
+        [e.name for e in p2.extensions[_ExtTwoInfo].to_list()],
+    ).contains_exactly(["init_provider"])
+
+    # merge_type_checking isolates pyi_deps extensions from runtime PyInfo.
+    b3 = PyInfoBuilder.new()
+    b3.merge_type_checking(p1)
+    p3 = b3.build()
+    env.expect.that_dict(p3.extensions).contains_exactly({})
+    env.expect.that_collection(
+        [e.tag for e in p3.type_checking_info.extensions[_ExtOneInfo].to_list()],
+    ).contains_exactly(["one"])
+
+_tests.append(_test_extensions_builder_and_merge)
+
+def _test_extensions_propagate_through_py_library(name):
+    rt_util.helper_target(
+        _provide_extension,
+        name = name + "_leaf",
+        tag = "leaf_pkg",
+        data_files = ["trans.py"],
+    )
+    rt_util.helper_target(
+        py_library,
+        name = name + "_mid",
+        deps = [name + "_leaf"],
+    )
+    rt_util.helper_target(
+        py_library,
+        name = name + "_top",
+        deps = [name + "_mid"],
+    )
+    analysis_test(
+        name = name,
+        target = name + "_top",
+        impl = _test_extensions_propagate_through_py_library_impl,
+    )
+
+def _test_extensions_propagate_through_py_library_impl(env, target):
+    entries = target[PyInfo].extensions.get(_ExtOneInfo, depset()).to_list()
+    env.expect.that_int(len(entries)).equals(1)
+    env.expect.that_str(entries[0].tag).equals("leaf_pkg")
+    env.expect.that_depset_of_files(entries[0].files).contains_exactly([
+        "tests/base_rules/py_info/trans.py",
+    ])
+
+    # Files referenced by extension entries are not automatically added to
+    # runfiles.
+    env.expect.that_depset_of_files(
+        target[DefaultInfo].default_runfiles.files,
+    ).not_contains("tests/base_rules/py_info/trans.py")
+
+_tests.append(_test_extensions_propagate_through_py_library)
+
+def _bad_extensions_rule_impl(ctx):
+    mode = ctx.attr.mode
+    if mode == "builder_bad_key":
+        b = PyInfoBuilder.new()
+        b.add_extension("not_a_provider", struct(x = 1))
+    elif mode == "bad_extensions_type":
+        PyInfo(transitive_sources = depset(), extensions = [])
+    elif mode == "bad_extensions_key":
+        PyInfo(
+            transitive_sources = depset(),
+            extensions = {"not_a_provider": depset()},
+        )
+    elif mode == "bad_extensions_value":
+        PyInfo(
+            transitive_sources = depset(),
+            extensions = {_ExtOneInfo: []},
+        )
+    return []
+
+_bad_extensions_rule = rule(
+    implementation = _bad_extensions_rule_impl,
+    attrs = {"mode": attr.string(mandatory = True)},
+)
+
+def _test_extensions_builder_bad_key_fails(name):
+    rt_util.helper_target(
+        _bad_extensions_rule,
+        name = name + "_subject",
+        mode = "builder_bad_key",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_extensions_builder_bad_key_fails_impl,
+    )
+
+def _test_extensions_builder_bad_key_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches(
+            "*parameter 'key' got value of type 'string', want 'Provider'*",
+        ),
+    )
+
+_tests.append(_test_extensions_builder_bad_key_fails)
+
+def _test_py_info_bad_extensions_type_fails(name):
+    rt_util.helper_target(
+        _bad_extensions_rule,
+        name = name + "_subject",
+        mode = "bad_extensions_type",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_py_info_bad_extensions_type_fails_impl,
+    )
+
+def _test_py_info_bad_extensions_type_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches(
+            "*parameter 'extensions' got value of type 'list', want 'dict'*",
+        ),
+    )
+
+_tests.append(_test_py_info_bad_extensions_type_fails)
+
+def _test_py_info_bad_extensions_key_fails(name):
+    rt_util.helper_target(
+        _bad_extensions_rule,
+        name = name + "_subject",
+        mode = "bad_extensions_key",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_py_info_bad_extensions_key_fails_impl,
+    )
+
+def _test_py_info_bad_extensions_key_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches(
+            "*extensions keys must be Provider symbols, got 'string'*",
+        ),
+    )
+
+_tests.append(_test_py_info_bad_extensions_key_fails)
+
+def _test_py_info_bad_extensions_value_fails(name):
+    rt_util.helper_target(
+        _bad_extensions_rule,
+        name = name + "_subject",
+        mode = "bad_extensions_value",
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        expect_failure = True,
+        impl = _test_py_info_bad_extensions_value_fails_impl,
+    )
+
+def _test_py_info_bad_extensions_value_fails_impl(env, target):
+    env.expect.that_target(target).failures().contains_predicate(
+        matching.str_matches(
+            "*extensions values must be depsets, got 'list'*",
+        ),
+    )
+
+_tests.append(_test_py_info_bad_extensions_value_fails)
 
 def py_info_test_suite(name):
     test_suite(
