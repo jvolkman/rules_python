@@ -4,3 +4,6 @@ module(
     name = "py_interface",
     version = "0.0.0",
 )
+
+py = use_extension("//:extensions.bzl", "py")
+use_repo(py, "py_interface_impl")

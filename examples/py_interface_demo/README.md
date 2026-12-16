@@ -1,29 +1,38 @@
-# `py_interface` library-features demo
+# `py_interface` demo
 
-Three standalone Bzlmod modules demonstrating the zero-dependency
-`py_interface` submodule and `rules_python`'s unified two-field `PyInfo`,
-`py_library` built via `make_py_library_rule`, and extracted library
-features (`library_compat`, `precompile`, `type_checking`, and
-`venv_symlinks`).
+Four standalone Bzlmod modules demonstrating the zero-dependency
+`py_interface` submodule across all four customization layers, along with
+load-time feature reflection (`FEATURES` and `if_feature`) and
+`rules_python`'s unified two-field `PyInfo`.
 
 For a full tour of the branch, see [`WALKTHROUGH.md`](../../WALKTHROUGH.md).
 
 ## Modules
 
 - `fake_protobuf/`: depends **only** on `py_interface` (no dependency on
-  `rules_python`). Defines `@fake_protobuf//:pb_runtime` with the neutral
-  `py_library`.
-- `app_rules_python/`: depends on `rules_python`, `py_interface`, and
-  `fake_protobuf`. Composes a local `stamp_feature` alongside
-  `@rules_python//python/features:defaults` (which contains
-  `library_compat`, `precompile`, `type_checking`, and `venv_symlinks`).
-- `app_minimal/`: depends **only** on `py_interface` and `fake_protobuf`
-  (no `rules_python` anywhere in the module graph).
+  `rules_python`). Defines `@fake_protobuf//:pb_runtime` with
+  `@py_interface//:py_library.bzl` and gates `precompile = "inherit"`
+  behind `optional_attrs = {"rules_python:precompile": ...}`.
+- `app_minimal/` (**Layer 0**): depends **only** on `py_interface` and
+  `fake_protobuf` (no `rules_python` in the module graph). Uses
+  `basic_py_library` with `FEATURES == {}`.
+- `app_rules_python/` (**Layers 1 and 2 + reflection**): depends on
+  `rules_python`, `py_interface`, and `fake_protobuf`. Uses
+  `rules_python`'s four auto-registered contributions (`core`,
+  `precompile`, `type_checking`, `venv_symlinks`), adds a local
+  `app_rules_python:custom_tag` contribution via `py.contribute`, drops an
+  intentionally colliding `app_rules_python:conflicting` contribution via
+  `py.disable`, and composes a local `stamp_feature` alongside
+  `@rules_python//python/features:defaults`.
+- `app_custom_override/` (**Layer 3**): depends **only** on `py_interface`
+  and `fake_protobuf` (no `rules_python`). Uses `py.override` to replace
+  `@py_interface//:py_library.bzl` with a custom rule that accepts `.pyi`
+  files in `srcs` and attaches an aspect to `deps`.
 
 ## Commands to try
 
-1. Confirm `app_minimal` has no `rules_python` dependency and still consumes
-   `fake_protobuf`:
+1. **Layer 0 (`app_minimal`)** — confirm zero `rules_python` dependency
+   and empty `FEATURES`:
 
    ```bash
    cd examples/py_interface_demo/app_minimal
@@ -31,9 +40,10 @@ For a full tour of the branch, see [`WALKTHROUGH.md`](../../WALKTHROUGH.md).
    bazel test //...
    ```
 
-2. Confirm `rules_python`'s real `.pyc` precompilation and the local
-   `stamp_feature` both run inside `@fake_protobuf//:pb_runtime` (even though
-   `fake_protobuf` never depends on `rules_python`):
+2. **Layers 1 and 2 (`app_rules_python`)** — confirm `rules_python`'s
+   precompilation and `stamp_feature` reach `@fake_protobuf//:pb_runtime`,
+   `custom_tag` is merged into `@py_interface//:py_library.bzl`, and
+   `app_rules_python:conflicting` is disabled cleanly:
 
    ```bash
    cd examples/py_interface_demo/app_rules_python
@@ -41,6 +51,16 @@ For a full tour of the branch, see [`WALKTHROUGH.md`](../../WALKTHROUGH.md).
    bazel run //:demo
    ```
 
-   Both `precompile_enabled_test` and `precompile_disabled_test` run with
-   `PYTHONDONTWRITEBYTECODE=1`, so the `.pyc` file asserted under
-   `precompile_enabled_test` comes strictly from Bazel's `PyCompile` action.
+   Both precompile tests set `PYTHONDONTWRITEBYTECODE=1`, so the `.pyc`
+   file asserted under `precompile_enabled_test` comes strictly from
+   Bazel's `PyCompile` action.
+
+3. **Layer 3 (`app_custom_override`)** — confirm a custom `rule()` replaces
+   `@py_interface//:py_library.bzl` (including on `@fake_protobuf//:pb_runtime`)
+   with zero `rules_python` dependency:
+
+   ```bash
+   cd examples/py_interface_demo/app_custom_override
+   bazel mod graph
+   bazel test //...
+   ```

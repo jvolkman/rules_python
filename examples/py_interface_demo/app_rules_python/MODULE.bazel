@@ -34,6 +34,19 @@ python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 python.toolchain(python_version = "3.14")
 use_repo(python, "python_3_14")
 
+py_interface_ext = use_extension("@py_interface//:extensions.bzl", "py")
+py_interface_ext.contribute(
+    name = "custom_tag",
+    bzl = "//:custom_tag.bzl",
+)
+py_interface_ext.contribute(
+    name = "conflicting",
+    bzl = "//:conflicting_feature.bzl",
+)
+py_interface_ext.disable(
+    features = ["app_rules_python:conflicting"],
+)
+
 # Register our combined feature list (rules_python defaults + local stamp)
 # ahead of rules_python's default toolchain.
 register_toolchains("//:all_features_toolchain")

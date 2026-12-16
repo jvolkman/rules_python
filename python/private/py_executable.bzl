@@ -17,11 +17,6 @@ load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//lib:structs.bzl", "structs")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load(
-    "@py_interface//:py_library.bzl",
-    "LIBRARY_FEATURES_TOOLCHAIN_TYPE",
-    "run_library_features",
-)
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_python_internal//:rules_python_config.bzl", rp_config = "config")
 load("//python/private/toolchains:shrubbery_toolchain.bzl", "get_shrubbery_tool")
@@ -65,6 +60,11 @@ load(
 )
 load(":common_labels.bzl", "labels")
 load(":flags.bzl", "BootstrapImplFlag", "PyiDepsToRunfilesFlag", "ValidateTestMainFlag", "VenvsUseDeclareSymlinkFlag", "read_possibly_native_flag")
+load(
+    ":library_features.bzl",
+    "LIBRARY_FEATURES_TOOLCHAIN_TYPE",
+    "run_library_features",
+)
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_executable_info.bzl", "PyExecutableInfo")
 load(":py_info.bzl", "PyInfo")

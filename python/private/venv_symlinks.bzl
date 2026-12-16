@@ -2,12 +2,12 @@
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+load(":flags.bzl", "VenvsSitePackages")
 load(
-    "@py_interface//:py_info.bzl",
+    ":library_features.bzl",
     "PyLibraryFeatureInfo",
     "PyLibraryFeatureResult",
 )
-load(":flags.bzl", "VenvsSitePackages")
 load(":normalize_name.bzl", "normalize_name")
 load(":py_venv_symlinks_info.bzl", "PyVenvSymlinksInfo")
 load(":venv_runfiles.bzl", "get_venv_symlinks")

@@ -1,15 +1,15 @@
 """Compatibility library feature for legacy `py_library` behavior."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load(
-    "@py_interface//:py_info.bzl",
-    "PyLibraryFeatureInfo",
-    "PyLibraryFeatureResult",
-)
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load(":common_labels.bzl", "labels")
 load(":flags.bzl", "AddSrcsToRunfilesFlag")
+load(
+    ":library_features.bzl",
+    "PyLibraryFeatureInfo",
+    "PyLibraryFeatureResult",
+)
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 
 def _run_library_compat_feature(feature_ctx, data):

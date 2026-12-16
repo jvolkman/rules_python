@@ -1,0 +1,26 @@
+"""Layer 3 consumer replacing @py_interface//:py_library with zero rules_python dep."""
+
+module(
+    name = "app_custom_override",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "py_interface", version = "0.0.0")
+bazel_dep(name = "fake_protobuf", version = "0.0.0")
+
+local_path_override(
+    module_name = "py_interface",
+    path = "../../../py_interface",
+)
+
+local_path_override(
+    module_name = "fake_protobuf",
+    path = "../fake_protobuf",
+)
+
+py = use_extension("@py_interface//:extensions.bzl", "py")
+py.override(
+    bzl = "//:alt_py.bzl",
+    features = ["app_custom_override:stub_srcs"],
+    symbol = "alt_py_library",
+)

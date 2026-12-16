@@ -18,6 +18,28 @@ local_path_override(
     path = "py_interface",
 )
 
+py_interface_ext = use_extension("@py_interface//:extensions.bzl", "py")
+py_interface_ext.contribute(
+    name = "core",
+    bzl = "//python/private:library_contribution.bzl",
+    symbol = "CORE",
+)
+py_interface_ext.contribute(
+    name = "precompile",
+    bzl = "//python/private:library_contribution.bzl",
+    symbol = "PRECOMPILE",
+)
+py_interface_ext.contribute(
+    name = "type_checking",
+    bzl = "//python/private:library_contribution.bzl",
+    symbol = "TYPE_CHECKING",
+)
+py_interface_ext.contribute(
+    name = "venv_symlinks",
+    bzl = "//python/private:library_contribution.bzl",
+    symbol = "VENV_SYMLINKS",
+)
+
 # Those are loaded only when using py_proto_library
 # Use py_proto_library directly from protobuf repository
 bazel_dep(name = "protobuf", version = "29.0-rc2", repo_name = "com_google_protobuf")

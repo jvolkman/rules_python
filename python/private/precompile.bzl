@@ -15,11 +15,6 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load(
-    "@py_interface//:py_info.bzl",
-    "PyLibraryFeatureInfo",
-    "PyLibraryFeatureResult",
-)
-load(
     ":attributes.bzl",
     "PrecompileAttr",
     "PrecompileInvalidationModeAttr",
@@ -32,6 +27,11 @@ load(
     "CompilationMode",
     "PrecompileFlag",
     "PrecompileSourceRetentionFlag",
+)
+load(
+    ":library_features.bzl",
+    "PyLibraryFeatureInfo",
+    "PyLibraryFeatureResult",
 )
 load(":py_interpreter_program.bzl", "PyInterpreterProgramInfo")
 load(":py_precompile_info.bzl", "PyPrecompileInfo")

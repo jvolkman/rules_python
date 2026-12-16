@@ -1,10 +1,19 @@
-load("@py_interface//:features.bzl", "py_library_features")
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("//python/private:library_compat.bzl", "library_compat_feature")
+load("//python/private:library_features.bzl", "py_library_features")
 load("//python/private:precompile.bzl", "precompile_feature")
 load("//python/private:type_checking.bzl", "type_checking_feature")
 load("//python/private:venv_symlinks.bzl", "venv_symlinks_feature")
 
 package(default_visibility = ["//visibility:public"])
+
+toolchain_type(name = "toolchain_type")
+
+bzl_library(
+    name = "defs",
+    srcs = ["defs.bzl"],
+    deps = ["//python/private:library_features"],
+)
 
 library_compat_feature(name = "library_compat")
 
@@ -27,5 +36,5 @@ py_library_features(
 toolchain(
     name = "default_library_features_toolchain",
     toolchain = ":defaults",
-    toolchain_type = "@py_interface//:library_features_toolchain_type",
+    toolchain_type = ":toolchain_type",
 )

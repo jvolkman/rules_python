@@ -1,18 +1,20 @@
 package(default_visibility = ["//visibility:public"])
 
-toolchain_type(name = "library_features_toolchain_type")
-
 exports_files([
+    "extensions.bzl",
+    "factory.bzl",
     "features.bzl",
     "py_info.bzl",
     "py_library.bzl",
 ])
 
+# Static .bzl files that do not depend on @py_interface_impl, so downstream
+# modules can wrap them in bzl_library for Stardoc without pulling in the
+# generated extension repository.
 filegroup(
     name = "bzl_srcs",
     srcs = [
-        "features.bzl",
+        "factory.bzl",
         "py_info.bzl",
-        "py_library.bzl",
     ],
 )

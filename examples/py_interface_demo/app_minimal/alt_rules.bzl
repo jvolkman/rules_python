@@ -1,8 +1,14 @@
 """Tiny zero-dependency consumer of @py_interface PyInfo."""
 
+load("@py_interface//:features.bzl", "FEATURES")
 load("@py_interface//:py_info.bzl", "PyInfo")
 
 def _alt_py_check_test_impl(ctx):
+    if sorted(FEATURES.keys()) != sorted(ctx.attr.expect_features):
+        fail("Expected FEATURES={}, got {}".format(
+            sorted(ctx.attr.expect_features),
+            sorted(FEATURES.keys()),
+        ))
     sources = sorted([
         f.short_path
         for dep in ctx.attr.deps
@@ -34,6 +40,7 @@ alt_py_check_test = rule(
     implementation = _alt_py_check_test_impl,
     attrs = {
         "deps": attr.label_list(providers = [PyInfo]),
+        "expect_features": attr.string_list(),
         "expect_source_suffixes": attr.string_list(),
     },
     test = True,

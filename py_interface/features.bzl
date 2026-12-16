@@ -1,37 +1,22 @@
-"""Rule for assembling composable library feature toolchains."""
+"""Load-time feature reflection for `@py_interface//:py_library.bzl`."""
 
-load(":py_info.bzl", "PyLibraryFeatureInfo", "PyLibraryFeatureSetInfo")
+load("@py_interface_impl//:features.bzl", _FEATURES = "FEATURES")
 
-def _py_library_features_impl(ctx):
-    features = []
-    seen = {}
-    for target in ctx.attr.library_features:
-        if PyLibraryFeatureSetInfo in target:
-            candidates = target[PyLibraryFeatureSetInfo].features
-        else:
-            candidates = [target[PyLibraryFeatureInfo]]
-        for feature in candidates:
-            if feature.name in seen:
-                continue
-            seen[feature.name] = True
-            features.append(feature)
+FEATURES = _FEATURES
 
-    return [
-        platform_common.ToolchainInfo(features = features),
-        PyLibraryFeatureSetInfo(features = features),
-    ]
+def if_feature(name, **kwargs):
+    """Returns `kwargs` when `name` is enabled in `FEATURES`, else `{}`.
 
-py_library_features = rule(
-    doc = (
-        "Combines individual library features and nested feature sets into " +
-        "one toolchain for @py_interface//:library_features_toolchain_type."
-    ),
-    implementation = _py_library_features_impl,
-    attrs = {
-        "library_features": attr.label_list(
-            doc = "Features or nested py_library_features targets.",
-            providers = [[PyLibraryFeatureInfo], [PyLibraryFeatureSetInfo]],
-        ),
-    },
-    provides = [platform_common.ToolchainInfo, PyLibraryFeatureSetInfo],
-)
+    Values are returned untouched, so `select(...)` expressions pass through.
+    Intended for `.bzl` macros (Bazel disallows `**kwargs` unpacking in
+    `BUILD` files; use `optional_attrs` on `@py_interface//:py_library.bzl`
+    there instead).
+
+    Args:
+        name: Canonical `<module>:<feature>` ID to check.
+        **kwargs: Rule keyword arguments to emit when the feature is present.
+
+    Returns:
+        `kwargs` if `name in FEATURES`, otherwise `{}`.
+    """
+    return kwargs if name in FEATURES else {}

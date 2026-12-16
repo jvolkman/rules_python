@@ -478,10 +478,33 @@ bzl_library(
     deps = [
         ":common_labels",
         ":flags",
+        ":library_features",
         ":py_cc_link_params_info",
-        ":py_interface",
         "@bazel_skylib//rules:common_settings",
         "@rules_cc//cc/common",
+    ],
+)
+
+bzl_library(
+    name = "library_contribution",
+    srcs = ["library_contribution.bzl"],
+    deps = [
+        ":attributes",
+        ":library_features",
+        ":py_info",
+        ":py_interface",
+        ":reexports",
+        "@rules_cc//cc/common",
+    ],
+)
+
+bzl_library(
+    name = "library_features",
+    srcs = ["library_features.bzl"],
+    deps = [
+        ":common",
+        ":py_info",
+        ":reexports",
     ],
 )
 
@@ -524,7 +547,7 @@ bzl_library(
         ":common",
         ":common_labels",
         ":flags",
-        ":py_interface",
+        ":library_features",
         ":py_interpreter_program",
         ":py_precompile_info",
         ":toolchain_types",
@@ -612,10 +635,10 @@ bzl_library(
         ":common",
         ":common_labels",
         ":flags",
+        ":library_features",
         ":py_cc_link_params_info",
         ":py_executable_info",
         ":py_info",
-        ":py_interface",
         ":py_internal",
         ":py_precompile_info",
         ":py_venv_symlinks_info",
@@ -679,10 +702,8 @@ bzl_library(
     srcs = ["py_library_rule.bzl"],
     deps = [
         ":attributes",
+        ":library_contribution",
         ":py_interface",
-        ":reexports",
-        "@bazel_skylib//lib:dicts",
-        "@rules_cc//cc/common",
     ],
 )
 
@@ -981,8 +1002,8 @@ bzl_library(
     deps = [
         ":common_labels",
         ":flags",
+        ":library_features",
         ":py_info",
-        ":py_interface",
         ":py_type_checking_info",
         ":reexports",
         "@bazel_skylib//rules:common_settings",
@@ -1011,8 +1032,8 @@ bzl_library(
     srcs = ["venv_symlinks.bzl"],
     deps = [
         ":flags",
+        ":library_features",
         ":normalize_name",
-        ":py_interface",
         ":py_venv_symlinks_info",
         ":venv_runfiles",
         "@bazel_skylib//lib:paths",

@@ -1,0 +1,23 @@
+load("@py_interface//:py_library.bzl", "py_library")
+load(":alt_py.bzl", "check_override_test")
+
+# Stub-only library accepted by alt_py_library (would be rejected by rules_python).
+py_library(
+    name = "stub_only",
+    srcs = ["types.pyi"],
+)
+
+py_library(
+    name = "consumer",
+    srcs = ["consumer.py"],
+    deps = [
+        ":stub_only",
+        "@fake_protobuf//:pb_runtime",
+    ],
+)
+
+check_override_test(
+    name = "override_test",
+    pb_runtime = "@fake_protobuf//:pb_runtime",
+    target = ":consumer",
+)

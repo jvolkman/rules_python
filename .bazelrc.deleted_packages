@@ -19,6 +19,7 @@ common --deleted_packages=examples/multi_python_versions/requirements
 common --deleted_packages=examples/multi_python_versions/tests
 common --deleted_packages=examples/pip_parse
 common --deleted_packages=examples/pip_parse_vendored
+common --deleted_packages=examples/py_interface_demo/app_custom_override
 common --deleted_packages=examples/py_interface_demo/app_minimal
 common --deleted_packages=examples/py_interface_demo/app_rules_python
 common --deleted_packages=examples/py_interface_demo/fake_protobuf

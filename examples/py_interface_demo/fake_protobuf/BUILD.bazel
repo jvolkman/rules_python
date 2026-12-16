@@ -4,5 +4,8 @@ py_library(
     name = "pb_runtime",
     srcs = ["pb_runtime.py"],
     imports = ["."],
+    optional_attrs = {
+        "rules_python:precompile": {"precompile": "inherit"},
+    },
     visibility = ["//visibility:public"],
 )

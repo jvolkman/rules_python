@@ -1,13 +1,13 @@
 """Type-checking library feature for Python targets."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+load(":common_labels.bzl", "labels")
+load(":flags.bzl", "PyiDepsToRunfilesFlag")
 load(
-    "@py_interface//:py_info.bzl",
+    ":library_features.bzl",
     "PyLibraryFeatureInfo",
     "PyLibraryFeatureResult",
 )
-load(":common_labels.bzl", "labels")
-load(":flags.bzl", "PyiDepsToRunfilesFlag")
 load(":py_info.bzl", "PyInfo")
 load(
     ":py_type_checking_info.bzl",

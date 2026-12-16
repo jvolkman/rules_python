@@ -1,7 +1,7 @@
 """Small custom library feature composed alongside rules_python's defaults."""
 
 load(
-    "@py_interface//:py_info.bzl",
+    "@rules_python//python/features:defs.bzl",
     "PyLibraryFeatureInfo",
     "PyLibraryFeatureResult",
 )

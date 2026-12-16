@@ -23,6 +23,10 @@ examples/multi_python_versions/bazel-multi_python_versions
 examples/pip_parse/bazel-pip_parse
 examples/pip_parse_vendored/bazel-pip_parse_vendored
 examples/pip_repository_annotations/bazel-pip_repository_annotations
+examples/py_interface_demo/app_custom_override/bazel-app_custom_override
+examples/py_interface_demo/app_custom_override/bazel-bin
+examples/py_interface_demo/app_custom_override/bazel-out
+examples/py_interface_demo/app_custom_override/bazel-testlogs
 examples/py_interface_demo/app_minimal/bazel-app_minimal
 examples/py_interface_demo/app_minimal/bazel-bin
 examples/py_interface_demo/app_minimal/bazel-out
