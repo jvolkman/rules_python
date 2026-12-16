@@ -43,6 +43,11 @@ You can inspect the branch in order from `origin/main` with
    `python/private/py_library.bzl` and `python/api/libraries.bzl`.
 7. `docs: add py_interface walkthrough` adds this walkthrough document
    and updates the demo README to link to it.
+8. `refactor: switch py_library to make_py_library_rule factory` replaces
+   `rules_python`'s helper-target macro with a `make_py_library_rule`
+   factory in `py_interface`, removing `py_library_configs.bzl` so that
+   `rules_python` libraries and wheels add zero extra targets to the
+   graph.
 
 ## Architecture at a glance
 
@@ -59,7 +64,7 @@ flowchart LR
     subgraph PI["py_interface (zero dependencies)"]
         PyInfo["PyInfo (2 fields)"]
         TCT["library_features_toolchain_type"]
-        NeutralLib["py_library + run_library_features"]
+        NeutralLib["py_library + make_py_library_rule"]
     end
 
     subgraph RP["rules_python"]
@@ -68,7 +73,7 @@ flowchart LR
         FType["type_checking -> PyTypeCheckingInfo"]
         FVenv["venv_symlinks -> PyVenvSymlinksInfo"]
         Defaults["//python/features:defaults"]
-        Macro["py_library macro (adds feature_configs)"]
+        Rule["py_library (adds rules_python attrs)"]
         Exec["py_binary / py_test"]
     end
 
@@ -87,9 +92,10 @@ flowchart LR
     All -. "higher priority" .-> TCT
 
     TCT --> NeutralLib
+    TCT --> Rule
     TCT --> Exec
-    Macro --> NeutralLib
     NeutralLib --> PyInfo
+    Rule --> PyInfo
     Exec --> PyInfo
 ```
 
@@ -116,11 +122,11 @@ Starlark files:
   one toolchain. It keeps the first feature seen for each unique `name`
   so that a root module can safely replace a single feature from a default
   set.
-- `py_interface/py_library.bzl` defines `run_library_features` and the
-  neutral `py_library` rule. The rule accepts `srcs`, `deps`, `data`,
-  `imports`, and `feature_configs`, and it sets
-  `_use_auto_exec_groups = True` so that actions started by features work
-  under automatic execution groups.
+- `py_interface/py_library.bzl` defines `run_library_features`,
+  `make_py_library_rule`, and the default neutral `py_library` rule. The
+  base rule accepts `srcs`, `deps`, `data`, `imports`, and
+  `feature_configs`, and it sets `_use_auto_exec_groups = True` so that
+  actions started by features work under automatic execution groups.
 
 ### How features are registered and composed
 
@@ -195,32 +201,33 @@ core provider and a `rules_python` provider. We also removed the
 
 ### Replacing `py_library`
 
-In `python/private/py_library_rule.bzl`, we replaced the call to
-`create_py_library_rule_builder().build()` with a direct alias to
-`@py_interface//:py_library.bzl%py_library`. We then deleted
-`python/private/py_library.bzl` and `python/api/libraries.bzl`.
+In `python/private/py_library_rule.bzl`, we replaced the custom
+implementation with a call to `make_py_library_rule` from
+`@py_interface//:py_library.bzl`, and we deleted
+`python/private/py_library.bzl` and `python/api/libraries.bzl`. Both
+`@py_interface`'s `py_library` and `rules_python`'s `py_library` share
+the exact same implementation function, the same two-field `PyInfo`, and
+the same toolchain of library features.
 
 Existing `BUILD` files still pass attributes that are specific to
 `rules_python`, such as `precompile`, `pyi_srcs`, `pyi_deps`,
-`experimental_venvs_site_packages`, and `namespace_package_files`. To keep
-those call sites working without adding those attributes back to
-`py_interface`, we added three small config rules in
-`python/private/py_library_configs.bzl`: `precompile_config`,
-`venv_symlinks_config`, and `type_checking_config`.
+`experimental_venvs_site_packages`, and `namespace_package_files`. In
+`python/private/py_library_rule.bzl`, we pass those attributes through
+`extra_attrs`, add `CcInfo` through `extra_deps_providers`, and pass
+`REQUIRED_EXEC_GROUP_BUILDERS` through `extra_exec_groups`. Bazel
+therefore handles `select()` expressions and attribute validation
+natively on `py_library`, and `python/private/py_library_macro.bzl`
+stays a plain pass-through wrapper that creates zero extra targets.
 
-In `python/private/py_library_macro.bzl`, `py_library` creates a private,
-`manual` helper target only when a caller sets a non-empty value for the
-corresponding group of attributes. It passes `select()` expressions through
-without checking their truthiness, forwards `testonly` and
-`target_compatible_with` when present, appends the helper labels to
-`feature_configs`, and accepts and ignores the deprecated `srcs_version`,
-`distribs`, and `licenses` arguments. (The public wrapper in
-`python/py_library.bzl` still rejects `PY2` and `PY2ONLY`.)
-
-We added `feature_configs = attr.label_list()` instead of reusing Bazel's
-built-in `aspect_hints` attribute. Bazel hides `ctx.attr.aspect_hints`
-from a target's own rule implementation, so a feature callback running
-inside `py_library` cannot read it.
+Earlier in this branch, we tried aliasing `py_library` directly to
+`@py_interface` and turning extra attributes into private helper targets
+passed through `feature_configs`. That added one or two extra targets for
+every wheel and every library using `precompile` or `pyi_*`, so we
+switched to `make_py_library_rule` instead. We kept `feature_configs` on
+the base rule only as an optional escape hatch for a standalone feature
+that wants per-target input on a neutral target. (We could not reuse
+Bazel's built-in `aspect_hints` attribute because Bazel hides
+`ctx.attr.aspect_hints` from a target's own rule implementation.)
 
 ## Trying it yourself
 
@@ -256,17 +263,13 @@ repository with Bazel 9.
    file checked by `precompile_enabled_test` comes strictly from Bazel's
    `PyCompile` action.
 
-4. Confirm from the repository root that a `rules_python` library target
-   is now an instance of `@py_interface//:py_library.bzl`:
+4. Inspect a `rules_python` library target from the repository root to
+   see that it has no extra helper targets and carries its attributes
+   directly on the factory-built rule:
 
    ```bash
    bazel query --output=build //python/private:py_console_script_gen_lib
    ```
-
-   Look at the `# Rule py_library defined at` section at the bottom of
-   the output, which points to `external/py_interface+/py_library.bzl`.
-   When a target sets no extra feature attributes, the macro creates no
-   extra helper targets.
 
 ## What broke in external modules
 
@@ -303,22 +306,18 @@ generated `.pyi` files.
   non-root modules, so downstream consumers would need published versions
   of `py_interface`, `protobuf`, and `rules_pyrefly` once this leaves the
   prototype stage.
-- **Direct `CcInfo` targets in `py_library.deps`.** The neutral
-  `py_library` rule requires `PyInfo` on `deps`, so passing a `cc_library`
-  directly into `py_library.deps` is no longer accepted. Existing targets
-  that wrap C++ code with both `PyInfo` and `CcInfo` or
-  `PyCcLinkParamsInfo` still propagate link parameters through
-  `library_compat`.
-- **Empty `exec_groups` stubs.** The old `py_library` rule declared empty
-  `cpp_link` and `py_precompile` execution groups so that callers could
-  pass shared `exec_properties` dicts from macros. The neutral rule does
-  not declare those groups yet.
+- **Direct `CcInfo` targets and empty `exec_groups` on the bare rule.**
+  The default `@py_interface//:py_library` rule requires `PyInfo` on
+  `deps` and defines no extra execution groups. `rules_python`'s own
+  `py_library` restores `CcInfo` in `deps` via `extra_deps_providers` and
+  restores the empty `cpp_link` and `py_precompile` execution groups via
+  `extra_exec_groups`, without adding either dependency to `py_interface`.
 - **Removed `python/api/libraries.bzl`.** We deleted the volatile
-  `py_library_rule_builder` helper because `py_library` is now an alias
-  of `@py_interface//:py_library.bzl`. Callers that customized
-  `py_library` through that builder would need to write a library feature
-  instead. The fenced code snippet in `docs/extending.md` still references
-  the old load path.
+  `py_library_rule_builder` helper because `py_library` is now built with
+  `make_py_library_rule` from `@py_interface//:py_library.bzl`. Callers
+  that customized `py_library` through that builder can write a library
+  feature or call `make_py_library_rule` directly. The fenced code
+  snippet in `docs/extending.md` still references the old load path.
 - **Stale wheel-contents integration test.** The test in
   `tests/integration/whl_library/test_contents.py` still asserts that a
   wheel's `py_library` depends directly on `add_srcs_to_runfiles`,
@@ -331,14 +330,18 @@ generated `.pyi` files.
   `yes`, `type_checking` forwards `pyi_deps` sources and imports into
   `PyInfo` and merges their `PyTypeCheckingInfo`. Other features such as
   `precompile` and `venv_symlinks` do not see `pyi_deps` on `py_library`
-  targets, because those labels sit inside `type_checking_config`.
+  targets, because those targets sit in `feature_ctx.attrs` rather than
+  in `feature_ctx.deps`.
 - **Executables are still in `rules_python`.** `py_binary` and `py_test`
-  remain concrete rules in `rules_python` and still use `feature_ctx.attrs`
-  instead of `feature_configs`. Decoupling executable creation is a
-  separate question.
-- **`feature_configs` versus Bzlmod registration.** Using `feature_configs`
-  requires no new Bazel APIs and keeps `py_interface` strictly
-  zero-dependency, at the cost of extra helper targets whenever a library
-  sets feature-specific attributes. A future design could compare that
-  against generating a configured `py_library` rule through a Bzlmod
-  extension so that feature attributes live directly on the rule.
+  remain concrete rules in `rules_python`, though they call
+  `run_library_features` with the same `feature_ctx.attrs` contract.
+  Decoupling executable creation is a separate question.
+- **Rule factory versus Bzlmod registration.** Using
+  `make_py_library_rule` keeps each rule's accepted attributes tied
+  strictly to the file that a `BUILD` file loads, requires no Bzlmod
+  extension, and avoids attribute name collisions across rulesets. A
+  standalone feature that wants a new first-class attribute on existing
+  `py_library` calls cannot inject one without changing `load()`
+  statements or using `feature_configs`. Because `make_py_library_rule`
+  is a plain Starlark function, a Bzlmod extension could still wrap it
+  later if the ecosystem wants global attribute composition.

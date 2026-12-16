@@ -71,7 +71,7 @@ def run_library_features(
         direct_sources: list[File] of direct `.py`, `.pyc`, or directory inputs.
         deps: list[Target] of dependency targets.
         kind: `"library"` or `"executable"`.
-        attrs: dict of optional rule-specific attribute values exposed to
+        attrs: dict of optional rule-specific `ctx.attr` values exposed to
             features (neutral `py_library` passes `{}`).
 
     Returns:
@@ -148,11 +148,12 @@ def run_library_features(
         runfiles_files = depset(transitive = runfiles_files),
     )
 
-def _py_library_impl(ctx):
+def _py_library_impl(ctx, *, extra_attrs = {}):
     _validate_srcs(ctx)
     direct_sources = [f for f in ctx.files.srcs if _is_direct_source(f)]
     feature_result = run_library_features(
         ctx,
+        attrs = extra_attrs,
         direct_sources = direct_sources,
         deps = ctx.attr.deps,
         kind = "library",
@@ -205,17 +206,56 @@ def _py_library_impl(ctx):
         OutputGroupInfo(**output_groups),
     ] + feature_result.providers
 
-py_library = rule(
-    doc = (
-        "Minimal Python library rule whose optional behavior is supplied " +
-        "through @py_interface//:library_features_toolchain_type."
-    ),
-    implementation = _py_library_impl,
+_DEFAULT_PY_LIBRARY_DOC = (
+    "Minimal Python library rule whose optional behavior is supplied " +
+    "through @py_interface//:library_features_toolchain_type."
+)
+
+_BASE_ATTR_NAMES = (
+    "data",
+    "deps",
+    "feature_configs",
+    "imports",
+    "srcs",
+    "_use_auto_exec_groups",
+)
+
+def make_py_library_rule(
+        *,
+        doc = _DEFAULT_PY_LIBRARY_DOC,
+        extra_attrs = {},
+        extra_deps_providers = [],
+        extra_exec_groups = {}):
+    """Creates a `py_library` rule backed by the neutral implementation.
+
+    Args:
+        doc: Documentation string passed to `rule()`.
+        extra_attrs: Additional rule attributes forwarded as raw `ctx.attr`
+            values into `feature_ctx.attrs`. Keys must not collide with base
+            attributes (`data`, `deps`, `feature_configs`, `imports`, `srcs`,
+            `_use_auto_exec_groups`).
+        extra_deps_providers: Extra provider lists accepted on `deps` in
+            addition to `[PyInfo]`.
+        extra_exec_groups: Extra execution groups passed to `rule()`.
+
+    Returns:
+        A Bazel rule callable (assign to a top-level symbol such as
+        `py_library`).
+    """
+    for name in extra_attrs:
+        if name in _BASE_ATTR_NAMES:
+            fail("extra_attrs cannot override base attribute '{}'".format(name))
+    extra_attr_names = tuple(sorted(extra_attrs.keys()))
     attrs = {
         "data": attr.label_list(allow_files = True),
-        "deps": attr.label_list(providers = [PyInfo]),
+        "deps": attr.label_list(
+            providers = [[PyInfo]] + list(extra_deps_providers),
+        ),
         "feature_configs": attr.label_list(
-            doc = "Optional targets supplying per-target config providers to library features.",
+            doc = (
+                "Optional targets supplying per-target config providers to " +
+                "library features."
+            ),
         ),
         "imports": attr.string_list(),
         "srcs": attr.label_list(
@@ -223,12 +263,31 @@ py_library = rule(
             flags = ["DIRECT_COMPILE_TIME_INPUT"],
         ),
         "_use_auto_exec_groups": attr.bool(default = True),
-    },
-    provides = [PyInfo],
-    toolchains = [
-        config_common.toolchain_type(
-            LIBRARY_FEATURES_TOOLCHAIN_TYPE,
-            mandatory = False,
-        ),
-    ],
-)
+    }
+    attrs.update(extra_attrs)
+
+    def _impl(ctx):
+        return _py_library_impl(
+            ctx,
+            extra_attrs = {
+                name: getattr(ctx.attr, name)
+                for name in extra_attr_names
+                if hasattr(ctx.attr, name)
+            },
+        )
+
+    return rule(
+        doc = doc,
+        implementation = _impl,
+        attrs = attrs,
+        exec_groups = dict(extra_exec_groups),
+        provides = [PyInfo],
+        toolchains = [
+            config_common.toolchain_type(
+                LIBRARY_FEATURES_TOOLCHAIN_TYPE,
+                mandatory = False,
+            ),
+        ],
+    )
+
+py_library = make_py_library_rule()

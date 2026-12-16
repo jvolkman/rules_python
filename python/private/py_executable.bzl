@@ -1384,7 +1384,7 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
             "precompile_optimize_level": ctx.attr.precompile_optimize_level,
             "precompile_source_retention": ctx.attr.precompile_source_retention,
             "pyi_deps": feature_pyi_deps,
-            "pyi_srcs": ctx.files.pyi_srcs,
+            "pyi_srcs": ctx.attr.pyi_srcs,
         },
         deps = feature_deps,
         direct_sources = direct_sources,

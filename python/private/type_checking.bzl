@@ -9,13 +9,19 @@ load(
 load(":common_labels.bzl", "labels")
 load(":flags.bzl", "PyiDepsToRunfilesFlag")
 load(":py_info.bzl", "PyInfo")
-load(":py_library_configs.bzl", "TypeCheckingConfigInfo", "find_feature_config")
 load(
     ":py_type_checking_info.bzl",
     "PyTypeCheckingDepsInfo",
     "PyTypeCheckingInfo",
 )
 load(":reexports.bzl", "BuiltinPyInfo")
+
+def _collect_files(targets):
+    return [
+        f
+        for target in targets
+        for f in target[DefaultInfo].files.to_list()
+    ]
 
 def _get_py_info(target):
     if PyInfo in target:
@@ -42,13 +48,8 @@ def _append_nested_tc(
 def _run_type_checking_feature(feature_ctx, data):
     """Library feature callback that emits and propagates `PyTypeCheckingInfo`."""
     direct_sources = feature_ctx.direct_sources
-    tc_config = find_feature_config(feature_ctx, TypeCheckingConfigInfo)
-    if tc_config != None:
-        pyi_srcs = tc_config.pyi_srcs
-        pyi_deps = tc_config.pyi_deps
-    else:
-        pyi_srcs = feature_ctx.attrs.get("pyi_srcs", [])
-        pyi_deps = feature_ctx.attrs.get("pyi_deps", [])
+    pyi_srcs = _collect_files(feature_ctx.attrs.get("pyi_srcs", []))
+    pyi_deps = feature_ctx.attrs.get("pyi_deps", [])
 
     runtime_deps = list(feature_ctx.deps)
     extra_imports = []

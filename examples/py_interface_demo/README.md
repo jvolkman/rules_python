@@ -2,8 +2,9 @@
 
 Three standalone Bzlmod modules demonstrating the zero-dependency
 `py_interface` submodule and `rules_python`'s unified two-field `PyInfo`,
-`py_library` alias, and extracted library features (`library_compat`,
-`precompile`, `type_checking`, and `venv_symlinks`).
+`py_library` built via `make_py_library_rule`, and extracted library
+features (`library_compat`, `precompile`, `type_checking`, and
+`venv_symlinks`).
 
 For a full tour of the branch, see [`WALKTHROUGH.md`](../../WALKTHROUGH.md).
 

@@ -526,7 +526,6 @@ bzl_library(
         ":flags",
         ":py_interface",
         ":py_interpreter_program",
-        ":py_library_configs",
         ":py_precompile_info",
         ":toolchain_types",
         "@bazel_skylib//rules:common_settings",
@@ -670,30 +669,21 @@ bzl_library(
 )
 
 bzl_library(
-    name = "py_library_configs",
-    srcs = ["py_library_configs.bzl"],
-    deps = [
-        ":attributes",
-        ":flags",
-        ":py_info",
-        ":reexports",
-        "@rules_cc//cc/common",
-    ],
-)
-
-bzl_library(
     name = "py_library_macro",
     srcs = ["py_library_macro.bzl"],
-    deps = [
-        ":py_library_configs",
-        ":py_library_rule",
-    ],
+    deps = [":py_library_rule"],
 )
 
 bzl_library(
     name = "py_library_rule",
     srcs = ["py_library_rule.bzl"],
-    deps = [":py_interface"],
+    deps = [
+        ":attributes",
+        ":py_interface",
+        ":reexports",
+        "@bazel_skylib//lib:dicts",
+        "@rules_cc//cc/common",
+    ],
 )
 
 bzl_library(
@@ -993,7 +983,6 @@ bzl_library(
         ":flags",
         ":py_info",
         ":py_interface",
-        ":py_library_configs",
         ":py_type_checking_info",
         ":reexports",
         "@bazel_skylib//rules:common_settings",
@@ -1021,12 +1010,13 @@ bzl_library(
     name = "venv_symlinks",
     srcs = ["venv_symlinks.bzl"],
     deps = [
+        ":flags",
         ":normalize_name",
         ":py_interface",
-        ":py_library_configs",
         ":py_venv_symlinks_info",
         ":venv_runfiles",
         "@bazel_skylib//lib:paths",
+        "@bazel_skylib//rules:common_settings",
     ],
 )
 

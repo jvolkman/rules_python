@@ -34,7 +34,6 @@ load(
     "PrecompileSourceRetentionFlag",
 )
 load(":py_interpreter_program.bzl", "PyInterpreterProgramInfo")
-load(":py_library_configs.bzl", "PrecompileConfigInfo", "find_feature_config")
 load(":py_precompile_info.bzl", "PyPrecompileInfo")
 load(":toolchain_types.bzl", "EXEC_TOOLS_TOOLCHAIN_TYPE", "TARGET_TOOLCHAIN_TYPE")
 
@@ -52,23 +51,16 @@ def _effective_source_retention(attr_value, flag_value):
 
 def _run_precompile_feature(feature_ctx, data):
     """Library feature callback that precompiles direct sources to `.pyc`."""
-    config = find_feature_config(feature_ctx, PrecompileConfigInfo)
-    if config != None:
-        precompile_attr = config.precompile
-        source_retention_attr = config.precompile_source_retention
-        invalidation_mode = config.precompile_invalidation_mode
-        optimize_level = config.precompile_optimize_level
-    else:
-        precompile_attr = feature_ctx.attrs.get("precompile", PrecompileAttr.INHERIT)
-        source_retention_attr = feature_ctx.attrs.get(
-            "precompile_source_retention",
-            PrecompileSourceRetentionAttr.INHERIT,
-        )
-        invalidation_mode = feature_ctx.attrs.get(
-            "precompile_invalidation_mode",
-            PrecompileInvalidationModeAttr.AUTO,
-        )
-        optimize_level = feature_ctx.attrs.get("precompile_optimize_level", 0)
+    precompile_attr = feature_ctx.attrs.get("precompile", PrecompileAttr.INHERIT)
+    source_retention_attr = feature_ctx.attrs.get(
+        "precompile_source_retention",
+        PrecompileSourceRetentionAttr.INHERIT,
+    )
+    invalidation_mode = feature_ctx.attrs.get(
+        "precompile_invalidation_mode",
+        PrecompileInvalidationModeAttr.AUTO,
+    )
+    optimize_level = feature_ctx.attrs.get("precompile_optimize_level", 0)
 
     if (data.exec_tools == None or
         data.exec_tools.precompiler == None or

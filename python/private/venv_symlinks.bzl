@@ -1,20 +1,23 @@
 """Venv symlink library feature for Python targets."""
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
+load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load(
     "@py_interface//:py_info.bzl",
     "PyLibraryFeatureInfo",
     "PyLibraryFeatureResult",
 )
+load(":flags.bzl", "VenvsSitePackages")
 load(":normalize_name.bzl", "normalize_name")
-load(
-    ":py_library_configs.bzl",
-    "TypeCheckingConfigInfo",
-    "VenvSymlinksConfigInfo",
-    "find_feature_config",
-)
 load(":py_venv_symlinks_info.bzl", "PyVenvSymlinksInfo")
 load(":venv_runfiles.bzl", "get_venv_symlinks")
+
+def _collect_files(targets):
+    return [
+        f
+        for target in targets
+        for f in target[DefaultInfo].files.to_list()
+    ]
 
 def get_package_and_version(data_files):
     """Return package name and version.
@@ -81,16 +84,8 @@ def _collect_direct_symlinks(
             site_packages_root,
         ))
 
-    src_files = [
-        f
-        for target in feature_ctx.srcs
-        for f in target[DefaultInfo].files.to_list()
-    ]
-    data_files = [
-        f
-        for target in feature_ctx.data
-        for f in target[DefaultInfo].files.to_list()
-    ]
+    src_files = _collect_files(feature_ctx.srcs)
+    data_files = _collect_files(feature_ctx.data)
     package, version_str = get_package_and_version(data_files)
     return get_venv_symlinks(
         feature_ctx,
@@ -105,14 +100,16 @@ def _run_venv_symlinks_feature(feature_ctx, _data):
     """Library feature callback that emits and propagates `PyVenvSymlinksInfo`."""
     direct_symlinks = []
     omit_direct_imports = False
-    venv_config = find_feature_config(feature_ctx, VenvSymlinksConfigInfo)
-    if feature_ctx.kind == "library" and venv_config != None and venv_config.enabled:
-        tc_config = find_feature_config(feature_ctx, TypeCheckingConfigInfo)
-        pyi_srcs = tc_config.pyi_srcs if tc_config != None else []
+    venvs_flag = feature_ctx.attrs.get("experimental_venvs_site_packages")
+    if (feature_ctx.kind == "library" and
+        venvs_flag != None and
+        venvs_flag[BuildSettingInfo].value == VenvsSitePackages.YES):
         direct_symlinks = _collect_direct_symlinks(
             feature_ctx,
-            namespace_package_files = venv_config.namespace_package_files,
-            pyi_srcs = pyi_srcs,
+            namespace_package_files = _collect_files(
+                feature_ctx.attrs.get("namespace_package_files", []),
+            ),
+            pyi_srcs = _collect_files(feature_ctx.attrs.get("pyi_srcs", [])),
         )
         omit_direct_imports = True
 
