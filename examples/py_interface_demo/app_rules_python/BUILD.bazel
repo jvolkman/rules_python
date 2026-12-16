@@ -75,9 +75,7 @@ check_stamp_test(
 shared_py_library(
     name = "tagged",
     srcs = ["greeter.py"],
-    optional_attrs = {
-        "app_rules_python:custom_tag": {"custom_tag": "v1"},
-    },
+    custom_tag = "v1",
     deps = ["@fake_protobuf//:pb_runtime"],
 )
 
