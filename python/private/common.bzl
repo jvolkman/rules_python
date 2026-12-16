@@ -14,14 +14,12 @@
 """Various things common to rule implementations."""
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
-load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_python_internal//:rules_python_config.bzl", "config")
 load("//python/private:py_interpreter_program.bzl", "PyInterpreterProgramInfo")
 load("//python/private:toolchain_types.bzl", "EXEC_TOOLS_TOOLCHAIN_TYPE", "LAUNCHER_MAKER_TOOLCHAIN_TYPE")
 load(":builders.bzl", "builders")
-load(":cc_helper.bzl", "cc_helper")
 load(":flags.bzl", "PyiDepsToRunfilesFlag")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_info.bzl", "PyInfo", "PyInfoBuilder")
@@ -252,8 +250,6 @@ def collect_imports(ctx, extra_deps = []):
     for dep in collect_deps(ctx, extra_deps):
         if PyInfo in dep:
             transitive.append(dep[PyInfo].imports)
-        elif CorePyInfo in dep:
-            transitive.append(dep[CorePyInfo].imports)
         if BuiltinPyInfo != None and BuiltinPyInfo in dep:
             transitive.append(dep[BuiltinPyInfo].imports)
     return depset(direct = get_imports(ctx), transitive = transitive)
@@ -372,14 +368,10 @@ def create_py_info(
     """
     py_info = PyInfoBuilder.new()
     py_info.imports.add(imports)
-    py_info.merge_has_py2_only_sources(ctx.attr.srcs_version in ("PY2", "PY2ONLY"))
-    py_info.merge_has_py3_only_sources(ctx.attr.srcs_version in ("PY3", "PY3ONLY"))
 
     for target in ctx.attr.deps:
         # PyInfo may not be present e.g. cc_library rules.
-        if (PyInfo in target or
-            CorePyInfo in target or
-            (BuiltinPyInfo != None and BuiltinPyInfo in target)):
+        if PyInfo in target or (BuiltinPyInfo != None and BuiltinPyInfo in target):
             py_info.merge(_get_py_info(target))
         else:
             # TODO(b/228692666): Remove this once non-PyInfo targets are no
@@ -388,7 +380,6 @@ def create_py_info(
             for f in files:
                 if is_py_source(f):
                     py_info.transitive_sources.add(f)
-                py_info.merge_uses_shared_libraries(cc_helper.is_valid_shared_library_artifact(f))
     propagate_pyi_deps = (
         hasattr(ctx.attr, "_pyi_deps_to_runfiles_flag") and
         PyiDepsToRunfilesFlag.is_enabled(ctx)
@@ -396,40 +387,17 @@ def create_py_info(
     if propagate_pyi_deps:
         for target in ctx.attr.pyi_deps:
             # PyInfo may not be present e.g. cc_library rules.
-            if (PyInfo in target or
-                CorePyInfo in target or
-                (BuiltinPyInfo != None and BuiltinPyInfo in target)):
+            if PyInfo in target or (BuiltinPyInfo != None and BuiltinPyInfo in target):
                 py_info.merge(_get_py_info(target))
 
     py_info.transitive_sources.add(required_py_files)
-
-    # We only look at data to calculate uses_shared_libraries, if it's already
-    # true, then we don't need to waste time looping over it.
-    if not py_info.get_uses_shared_libraries():
-        # Similar to the above, except we only calculate uses_shared_libraries
-        for target in ctx.attr.data:
-            # TODO(b/234730058): Remove checking for PyInfo in data once depot
-            # cleaned up.
-            if PyInfo in target or (BuiltinPyInfo != None and BuiltinPyInfo in target):
-                info = _get_py_info(target)
-                py_info.merge_uses_shared_libraries(info.uses_shared_libraries)
-            else:
-                files = target[DefaultInfo].files.to_list()
-                for f in files:
-                    py_info.merge_uses_shared_libraries(cc_helper.is_valid_shared_library_artifact(f))
-                    if py_info.get_uses_shared_libraries():
-                        break
-            if py_info.get_uses_shared_libraries():
-                break
 
     return py_info.build(), py_info.build_builtin_py_info()
 
 def _get_py_info(target):
     if PyInfo in target:
         return target[PyInfo]
-    if BuiltinPyInfo != None and BuiltinPyInfo in target:
-        return target[BuiltinPyInfo]
-    return target[CorePyInfo]
+    return target[BuiltinPyInfo]
 
 def create_instrumented_files_info(ctx):
     return _coverage_common.instrumented_files_info(

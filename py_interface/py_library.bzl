@@ -35,7 +35,7 @@ def _validate_srcs(ctx):
             attr = "srcs",
         )
 
-def _collect_imports(ctx, *, include_direct = True):
+def _collect_imports(ctx, *, include_direct = True, extra_imports = depset()):
     direct = []
     if include_direct:
         repo_dir = ctx.label.repo_name or ctx.workspace_name
@@ -48,14 +48,14 @@ def _collect_imports(ctx, *, include_direct = True):
             if normalized == ".." or normalized.startswith("../"):
                 fail("Path '{}' references a path above the execution root".format(raw))
             direct.append(normalized)
-    return depset(
-        direct = direct,
-        transitive = [
-            dep[PyInfo].imports
-            for dep in ctx.attr.deps
-            if PyInfo in dep
-        ],
-    )
+    transitive = [
+        dep[PyInfo].imports
+        for dep in ctx.attr.deps
+        if PyInfo in dep
+    ]
+    if extra_imports:
+        transitive.append(extra_imports)
+    return depset(direct = direct, transitive = transitive)
 
 def run_library_features(
         ctx,
@@ -76,16 +76,20 @@ def run_library_features(
 
     Returns:
         Struct with `providers`, `default_outputs`, `runfiles_files`,
-        `output_groups`, `keep_sources`, `omit_sources`, and
-        `omit_direct_imports`.
+        `output_groups`, `keep_sources`, `omit_sources`, `omit_direct_imports`,
+        `include_srcs_in_runfiles`, `extra_transitive_sources`, and
+        `extra_imports`.
     """
     toolchain = ctx.toolchains[LIBRARY_FEATURES_TOOLCHAIN_TYPE]
     providers = []
     default_outputs = []
     runfiles_files = []
+    extra_transitive_sources = []
+    extra_imports = []
     output_groups = {}
     omit_sources = {}
     omit_direct_imports = False
+    include_srcs_in_runfiles = False
 
     if toolchain != None:
         feature_ctx = struct(
@@ -95,6 +99,7 @@ def run_library_features(
             data = ctx.attr.data,
             deps = deps,
             direct_sources = direct_sources,
+            feature_configs = getattr(ctx.attr, "feature_configs", []),
             kind = kind,
             label = ctx.label,
             raw_imports = list(ctx.attr.imports),
@@ -111,6 +116,10 @@ def run_library_features(
                 default_outputs.append(result.default_outputs)
             if result.runfiles_files:
                 runfiles_files.append(result.runfiles_files)
+            if result.extra_transitive_sources:
+                extra_transitive_sources.append(result.extra_transitive_sources)
+            if result.extra_imports:
+                extra_imports.append(result.extra_imports)
             for group_name, group_files in result.output_groups.items():
                 if group_name in output_groups:
                     fail("Duplicate output group '{}' from library feature '{}'".format(
@@ -121,10 +130,16 @@ def run_library_features(
             for omitted in result.omit_sources:
                 omit_sources[omitted] = True
             omit_direct_imports = omit_direct_imports or result.omit_direct_imports
+            include_srcs_in_runfiles = (
+                include_srcs_in_runfiles or result.include_srcs_in_runfiles
+            )
 
     keep_sources = [f for f in direct_sources if f not in omit_sources]
     return struct(
         default_outputs = depset(transitive = default_outputs),
+        extra_imports = depset(transitive = extra_imports),
+        extra_transitive_sources = depset(transitive = extra_transitive_sources),
+        include_srcs_in_runfiles = include_srcs_in_runfiles,
         keep_sources = keep_sources,
         omit_direct_imports = omit_direct_imports,
         omit_sources = omit_sources,
@@ -145,15 +160,19 @@ def _py_library_impl(ctx):
     imports = _collect_imports(
         ctx,
         include_direct = not feature_result.omit_direct_imports,
+        extra_imports = feature_result.extra_imports,
     )
     required_py = [f for f in feature_result.keep_sources if f.extension == "py"]
+    dep_sources = [
+        dep[PyInfo].transitive_sources
+        for dep in ctx.attr.deps
+        if PyInfo in dep
+    ]
+    if feature_result.extra_transitive_sources:
+        dep_sources.append(feature_result.extra_transitive_sources)
     transitive_sources = depset(
         direct = required_py,
-        transitive = [
-            dep[PyInfo].transitive_sources
-            for dep in ctx.attr.deps
-            if PyInfo in dep
-        ],
+        transitive = dep_sources,
         order = "postorder",
     )
     py_info = PyInfo(
@@ -161,7 +180,9 @@ def _py_library_impl(ctx):
         transitive_sources = transitive_sources,
     )
     output_groups = dict(feature_result.output_groups)
+    output_groups.setdefault("compilation_prerequisites_INTERNAL_", transitive_sources)
     output_groups.setdefault("compilation_outputs", transitive_sources)
+    runfiles_direct = required_py if feature_result.include_srcs_in_runfiles else []
     return [
         DefaultInfo(
             files = depset(
@@ -169,6 +190,7 @@ def _py_library_impl(ctx):
                 transitive = [feature_result.default_outputs],
             ),
             runfiles = ctx.runfiles(
+                files = runfiles_direct,
                 transitive_files = feature_result.runfiles_files,
                 collect_default = True,
             ),
@@ -192,8 +214,14 @@ py_library = rule(
     attrs = {
         "data": attr.label_list(allow_files = True),
         "deps": attr.label_list(providers = [PyInfo]),
+        "feature_configs": attr.label_list(
+            doc = "Optional targets supplying per-target config providers to library features.",
+        ),
         "imports": attr.string_list(),
-        "srcs": attr.label_list(allow_files = True),
+        "srcs": attr.label_list(
+            allow_files = True,
+            flags = ["DIRECT_COMPILE_TIME_INPUT"],
+        ),
         "_use_auto_exec_groups": attr.bool(default = True),
     },
     provides = [PyInfo],

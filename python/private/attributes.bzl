@@ -15,7 +15,6 @@
 
 load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load(":attr_builders.bzl", "attrb")
 load(":common_labels.bzl", "labels")
@@ -213,7 +212,6 @@ PY_SRCS_ATTRS = dicts.add(
         "deps": lambda: attrb.LabelList(
             providers = [
                 [PyInfo],
-                [CorePyInfo],
                 [CcInfo],
             ] + _MaybeBuiltinPyInfo,
             doc = """
@@ -317,7 +315,6 @@ configured using {obj}`--//python/config_settings:pyi_deps_to_runfiles`.
 """,
             providers = [
                 [PyInfo],
-                [CorePyInfo],
                 [CcInfo],
             ] + _MaybeBuiltinPyInfo,
         ),

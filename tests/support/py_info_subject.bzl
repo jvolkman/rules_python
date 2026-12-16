@@ -19,11 +19,8 @@ def _new_py_info_subject(info, *, meta):
     # buildifier: disable=uninitialized
     public = struct(
         # go/keep-sorted start
-        has_py2_only_sources = lambda *a, **k: _py_info_subject_has_py2_only_sources(self, *a, **k),
-        has_py3_only_sources = lambda *a, **k: _py_info_subject_has_py3_only_sources(self, *a, **k),
         imports = lambda *a, **k: _py_info_subject_imports(self, *a, **k),
         transitive_sources = lambda *a, **k: _py_info_subject_transitive_sources(self, *a, **k),
-        uses_shared_libraries = lambda *a, **k: _py_info_subject_uses_shared_libraries(self, *a, **k),
         # go/keep-sorted end
     )
     self = struct(
@@ -116,26 +113,6 @@ def py_type_checking_info_subject(info, *, meta):
         ),
     )
 
-def _py_info_subject_has_py2_only_sources(self):
-    """Returns a `BoolSubject` for the `has_py2_only_sources` attribute.
-
-    Method: PyInfoSubject.has_py2_only_sources
-    """
-    return subjects.bool(
-        self.actual.has_py2_only_sources,
-        meta = self.meta.derive("has_py2_only_sources()"),
-    )
-
-def _py_info_subject_has_py3_only_sources(self):
-    """Returns a `BoolSubject` for the `has_py3_only_sources` attribute.
-
-    Method: PyInfoSubject.has_py3_only_sources
-    """
-    return subjects.bool(
-        self.actual.has_py3_only_sources,
-        meta = self.meta.derive("has_py3_only_sources()"),
-    )
-
 def _py_info_subject_imports(self):
     """Returns a `CollectionSubject` for the `imports` attribute.
 
@@ -154,14 +131,4 @@ def _py_info_subject_transitive_sources(self):
     return subjects.depset_file(
         self.actual.transitive_sources,
         meta = self.meta.derive("transitive_sources()"),
-    )
-
-def _py_info_subject_uses_shared_libraries(self):
-    """Returns a `BoolSubject` for the `uses_shared_libraries` attribute.
-
-    Method: PyInfoSubject.uses_shared_libraries
-    """
-    return subjects.bool(
-        self.actual.uses_shared_libraries,
-        meta = self.meta.derive("uses_shared_libraries()"),
     )

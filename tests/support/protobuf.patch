@@ -11,7 +11,7 @@ index 44bb5b4..c92e2bc 100644
  )
  
 diff --git a/bazel/py_proto_library.bzl b/bazel/py_proto_library.bzl
-index c486430..0ff3d18 100644
+index c486430..40018aa 100644
 --- a/bazel/py_proto_library.bzl
 +++ b/bazel/py_proto_library.bzl
 @@ -1,6 +1,7 @@
@@ -22,20 +22,17 @@ index c486430..0ff3d18 100644
  load("//bazel/common:proto_common.bzl", "proto_common")
  load("//bazel/common:proto_info.bzl", "ProtoInfo")
  load("//bazel/private:toolchain_helpers.bzl", "toolchains")
-@@ -203,12 +204,14 @@ def _py_proto_library_rule(ctx):
+@@ -203,11 +204,10 @@ def _py_proto_library_rule(ctx):
          PyInfo(
              transitive_sources = default_outputs,
              imports = depset(transitive = [info.imports for info in pyproto_infos]),
--            direct_pyi_files = depset(direct = direct_pyi_files),
--            transitive_pyi_files = transitive_pyi_files,
-             # Proto always produces 2- and 3- compatible source files
-             has_py2_only_sources = False,
-             has_py3_only_sources = False,
-         ),
-+        PyTypeCheckingInfo(
-+            direct_pyi_files = depset(direct = direct_pyi_files),
-+            transitive_pyi_files = transitive_pyi_files,
 +        ),
++        PyTypeCheckingInfo(
+             direct_pyi_files = depset(direct = direct_pyi_files),
+             transitive_pyi_files = transitive_pyi_files,
+-            # Proto always produces 2- and 3- compatible source files
+-            has_py2_only_sources = False,
+-            has_py3_only_sources = False,
+         ),
      ]
  
- py_proto_library = rule(

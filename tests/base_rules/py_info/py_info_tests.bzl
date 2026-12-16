@@ -26,34 +26,18 @@ def _provide_py_info_impl(ctx):
         "imports": depset(ctx.attr.imports),
         "transitive_sources": depset(ctx.files.transitive_sources),
     }
-    if ctx.attr.has_py2_only_sources != -1:
-        kwargs["has_py2_only_sources"] = bool(ctx.attr.has_py2_only_sources)
-    if ctx.attr.has_py3_only_sources != -1:
-        kwargs["has_py3_only_sources"] = bool(ctx.attr.has_py3_only_sources)
 
     providers = []
     providers.append(PyInfo(**kwargs))
 
     # Handle Bazel 6 or if Bazel autoloading is enabled
     if BuiltinPyInfo and PyInfo != BuiltinPyInfo:
-        providers.append(BuiltinPyInfo(**{
-            k: kwargs[k]
-            for k in (
-                "transitive_sources",
-                "has_py2_only_sources",
-                "has_py3_only_sources",
-                "uses_shared_libraries",
-                "imports",
-            )
-            if k in kwargs
-        }))
+        providers.append(BuiltinPyInfo(**kwargs))
     return providers
 
 provide_py_info = rule(
     implementation = _provide_py_info_impl,
     attrs = {
-        "has_py2_only_sources": attr.int(default = -1),
-        "has_py3_only_sources": attr.int(default = -1),
         "imports": attr.string_list(),
         "transitive_sources": attr.label_list(allow_files = True),
     },
@@ -76,17 +60,11 @@ def _test_py_info_create(name):
 def _test_py_info_create_impl(env, target):
     (trans_py,) = target[DefaultInfo].files.to_list()
     actual = PyInfo(
-        has_py2_only_sources = True,
-        has_py3_only_sources = True,
         imports = depset(["import-path"]),
         transitive_sources = depset([trans_py]),
-        uses_shared_libraries = True,
     )
 
     subject = py_info_subject(actual, meta = env.expect.meta)
-    subject.uses_shared_libraries().equals(True)
-    subject.has_py2_only_sources().equals(True)
-    subject.has_py3_only_sources().equals(True)
     subject.transitive_sources().contains_exactly(["tests/base_rules/py_info/trans.py"])
     subject.imports().contains_exactly(["import-path"])
 
@@ -120,11 +98,8 @@ def _test_py_info_builder(name):
 def _test_py_info_builder_impl(env, targets):
     (trans,) = targets.misc[DefaultInfo].files.to_list()
     builder = PyInfoBuilder.new()
-    builder.merge_has_py2_only_sources(True)
-    builder.merge_has_py3_only_sources(True)
     builder.imports.add("import-path")
     builder.transitive_sources.add(trans)
-    builder.merge_uses_shared_libraries(True)
 
     builder.merge_target(targets.py1)
     builder.merge_targets([targets.py2])
@@ -134,10 +109,6 @@ def _test_py_info_builder_impl(env, targets):
 
     def check(actual):
         subject = py_info_subject(actual, meta = env.expect.meta)
-
-        subject.uses_shared_libraries().equals(True)
-        subject.has_py2_only_sources().equals(True)
-        subject.has_py3_only_sources().equals(True)
 
         subject.transitive_sources().contains_exactly([
             "tests/base_rules/py_info/trans.py",
@@ -165,14 +136,6 @@ def _test_py_info_builder_impl(env, targets):
     check(builder.build())
     if BuiltinPyInfo != None:
         check(builder.build_builtin_py_info())
-
-    builder.set_has_py2_only_sources(False)
-    builder.set_has_py3_only_sources(False)
-    builder.set_uses_shared_libraries(False)
-
-    env.expect.that_bool(builder.get_has_py2_only_sources()).equals(False)
-    env.expect.that_bool(builder.get_has_py3_only_sources()).equals(False)
-    env.expect.that_bool(builder.get_uses_shared_libraries()).equals(False)
 
 _tests.append(_test_py_info_builder)
 

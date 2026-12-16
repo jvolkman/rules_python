@@ -130,7 +130,6 @@ sphinx_stardocs(
         "//python/api",
         "//python/api:attr_builders",
         "//python/api:executables",
-        "//python/api:libraries",
         "//python/api:rule_builders",
         "//python/cc:py_cc_toolchain",
         "//python/cc:py_cc_toolchain_info",

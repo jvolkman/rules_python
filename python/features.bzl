@@ -98,7 +98,6 @@ _TARGETS = {
     "//command_line_option:extra_toolchains": True,
     "//python/api:api": True,
     "//python/api:executables": True,
-    "//python/api:libraries": True,
     "//python/cc:current_py_cc_headers_abi3": True,
     "//python/cc:py_cc_toolchain": True,
     "//python/cc:py_cc_toolchain_info": True,

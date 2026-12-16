@@ -210,26 +210,6 @@ def _test_requires_provider_impl(env, target):
 
 _tests.append(_test_requires_provider)
 
-def _test_data_sets_uses_shared_library(name, config):
-    rt_util.helper_target(
-        config.base_test_rule,
-        name = name + "_subject",
-        data = [rt_util.empty_file(name + "_dso.so")],
-    )
-    analysis_test(
-        name = name,
-        target = name + "_subject",
-        impl = _test_data_sets_uses_shared_library_impl,
-    )
-
-def _test_data_sets_uses_shared_library_impl(env, target):
-    env.expect.that_target(target).provider(
-        PyInfo,
-        factory = py_info_subject,
-    ).uses_shared_libraries().equals(True)
-
-_tests.append(_test_data_sets_uses_shared_library)
-
 def _test_tags_can_be_tuple(name, config):
     # We don't use a helper because we want to ensure that value passed is
     # a tuple.

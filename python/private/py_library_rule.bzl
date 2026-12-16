@@ -11,8 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Implementation of py_library rule."""
+"""Implementation of py_library rule (alias of @py_interface)."""
 
-load(":py_library.bzl", "create_py_library_rule_builder")
+load("@py_interface//:py_library.bzl", _py_library = "py_library")
 
-py_library = create_py_library_rule_builder().build()
+py_library = _py_library

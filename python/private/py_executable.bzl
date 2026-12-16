@@ -17,7 +17,6 @@ load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//lib:structs.bzl", "structs")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load(
     "@py_interface//:py_library.bzl",
     "LIBRARY_FEATURES_TOOLCHAIN_TYPE",
@@ -1508,10 +1507,6 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
         required_py_files = required_py_files,
         imports = imports,
     )
-    providers.append(CorePyInfo(
-        imports = py_info.imports,
-        transitive_sources = py_info.transitive_sources,
-    ))
     providers.extend(feature_result.providers)
     output_groups = dict(feature_result.output_groups)
     output_groups.update(exec_result.output_groups)
@@ -1770,8 +1765,6 @@ def _get_base_runfiles_for_binary(
             app_runfiles.files.add(dep[PyInfo].transitive_sources)
         elif BuiltinPyInfo != None and BuiltinPyInfo in dep:
             app_runfiles.files.add(dep[BuiltinPyInfo].transitive_sources)
-        elif CorePyInfo in dep:
-            app_runfiles.files.add(dep[CorePyInfo].transitive_sources)
         if PyPrecompileInfo in dep:
             app_runfiles.files.add(
                 precompile_runfiles_files(dep[PyPrecompileInfo], pyc_collection_enabled),
@@ -2451,7 +2444,7 @@ def create_executable_rule_builder(implementation, **kwargs):
         attrs = EXECUTABLE_ATTRS | (COVERAGE_ATTRS if kwargs.get("test") else {}),
         exec_groups = dict(REQUIRED_EXEC_GROUP_BUILDERS),  # Mutable copy
         fragments = ["py", "bazel_py"],
-        provides = [PyExecutableInfo, PyInfo, CorePyInfo] + _MaybeBuiltinPyInfo,
+        provides = [PyExecutableInfo, PyInfo] + _MaybeBuiltinPyInfo,
         toolchains = [
             ruleb.ToolchainType(TOOLCHAIN_TYPE),
             ruleb.ToolchainType(EXEC_TOOLS_TOOLCHAIN_TYPE, mandatory = False),

@@ -1,13 +1,33 @@
 """Core providers for the neutral Python interface."""
 
-PyInfo = provider(
+def _PyInfo_init(*, transitive_sources = depset(), imports = depset()):
+    if type(transitive_sources) != "depset":
+        fail("parameter 'transitive_sources' got value of type '{}', want 'depset'".format(
+            type(transitive_sources),
+        ))
+
+    # Verify postorder compatibility while retaining original ordering.
+    depset(transitive = [transitive_sources], order = "postorder")
+
+    if type(imports) != "depset":
+        fail("parameter 'imports' got value of type '{}', want 'depset'".format(
+            type(imports),
+        ))
+    return {
+        "imports": imports,
+        "transitive_sources": transitive_sources,
+    }
+
+PyInfo, _unused_raw_py_info_ctor = provider(
     doc = "Minimal Python provider shared across rulesets.",
     fields = {
         "imports": "depset[str]: runfiles-root-relative import paths.",
         "transitive_sources": (
-            "depset[File]: Python source files required by downstream targets."
+            "depset[File]: postorder-compatible Python source files required " +
+            "by downstream targets."
         ),
     },
+    init = _PyInfo_init,
 )
 
 PyLibraryFeatureInfo = provider(
@@ -35,15 +55,29 @@ def _PyLibraryFeatureResult_init(
         runfiles_files = depset(),
         output_groups = {},
         omit_sources = [],
-        omit_direct_imports = False):
-    if type(default_outputs) != "depset":
-        fail("default_outputs must be a depset, got '{}'".format(type(default_outputs)))
-    if type(runfiles_files) != "depset":
-        fail("runfiles_files must be a depset, got '{}'".format(type(runfiles_files)))
-    if type(omit_direct_imports) != "bool":
-        fail("omit_direct_imports must be a bool, got '{}'".format(type(omit_direct_imports)))
+        omit_direct_imports = False,
+        include_srcs_in_runfiles = False,
+        extra_transitive_sources = depset(),
+        extra_imports = depset()):
+    for name, value in (
+        ("default_outputs", default_outputs),
+        ("runfiles_files", runfiles_files),
+        ("extra_transitive_sources", extra_transitive_sources),
+        ("extra_imports", extra_imports),
+    ):
+        if type(value) != "depset":
+            fail("{} must be a depset, got '{}'".format(name, type(value)))
+    for name, value in (
+        ("omit_direct_imports", omit_direct_imports),
+        ("include_srcs_in_runfiles", include_srcs_in_runfiles),
+    ):
+        if type(value) != "bool":
+            fail("{} must be a bool, got '{}'".format(name, type(value)))
     return {
         "default_outputs": default_outputs,
+        "extra_imports": extra_imports,
+        "extra_transitive_sources": extra_transitive_sources,
+        "include_srcs_in_runfiles": include_srcs_in_runfiles,
         "omit_direct_imports": omit_direct_imports,
         "omit_sources": list(omit_sources),
         "output_groups": dict(output_groups),
@@ -56,6 +90,17 @@ PyLibraryFeatureResult, _raw_py_library_feature_result = provider(
     doc = "Contributions returned by a PyLibraryFeatureInfo callback.",
     fields = {
         "default_outputs": "depset[File]: extra files for DefaultInfo.files.",
+        "extra_imports": (
+            "depset[str]: extra import paths merged into PyInfo.imports."
+        ),
+        "extra_transitive_sources": (
+            "depset[File]: extra source files merged into " +
+            "PyInfo.transitive_sources."
+        ),
+        "include_srcs_in_runfiles": (
+            "bool: if True, add retained direct `.py` sources to " +
+            "DefaultInfo.runfiles."
+        ),
         "omit_direct_imports": (
             "bool: if True, omit this target's direct `imports` entries from " +
             "PyInfo.imports while retaining transitive imports from `deps`."
