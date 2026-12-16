@@ -1,9 +1,11 @@
 # `py_interface` library-features demo
 
 Three standalone Bzlmod modules demonstrating the zero-dependency
-`py_interface` submodule and `rules_python`'s precompilation, type checking,
-and venv symlinks moved into library features (`PyPrecompileInfo`,
-`PyTypeCheckingInfo`, and `PyVenvSymlinksInfo`).
+`py_interface` submodule and `rules_python`'s unified two-field `PyInfo`,
+`py_library` alias, and extracted library features (`library_compat`,
+`precompile`, `type_checking`, and `venv_symlinks`).
+
+For a full tour of the branch, see [`WALKTHROUGH.md`](../../WALKTHROUGH.md).
 
 ## Modules
 
@@ -13,7 +15,7 @@ and venv symlinks moved into library features (`PyPrecompileInfo`,
 - `app_rules_python/`: depends on `rules_python`, `py_interface`, and
   `fake_protobuf`. Composes a local `stamp_feature` alongside
   `@rules_python//python/features:defaults` (which contains
-  `precompile_feature`, `type_checking_feature`, and `venv_symlinks_feature`).
+  `library_compat`, `precompile`, `type_checking`, and `venv_symlinks`).
 - `app_minimal/`: depends **only** on `py_interface` and `fake_protobuf`
   (no `rules_python` anywhere in the module graph).
 
