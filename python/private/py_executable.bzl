@@ -65,7 +65,7 @@ load(
     "runfiles_root_path",
 )
 load(":common_labels.bzl", "labels")
-load(":flags.bzl", "BootstrapImplFlag", "ValidateTestMainFlag", "VenvsUseDeclareSymlinkFlag", "read_possibly_native_flag")
+load(":flags.bzl", "BootstrapImplFlag", "PyiDepsToRunfilesFlag", "ValidateTestMainFlag", "VenvsUseDeclareSymlinkFlag", "read_possibly_native_flag")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_executable_info.bzl", "PyExecutableInfo")
 load(":py_info.bzl", "PyInfo")
@@ -1371,6 +1371,12 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
     # the original source.
     main_py_source = main_py
     direct_sources = filter_to_direct_sources(ctx.files.srcs)
+    propagate_pyi_deps = (
+        hasattr(ctx.attr, "_pyi_deps_to_runfiles_flag") and
+        PyiDepsToRunfilesFlag.is_enabled(ctx)
+    )
+    feature_deps = ctx.attr.deps + ctx.attr.pyi_deps if propagate_pyi_deps else ctx.attr.deps
+    feature_pyi_deps = [] if propagate_pyi_deps else ctx.attr.pyi_deps
     feature_result = run_library_features(
         ctx,
         attrs = {
@@ -1378,8 +1384,10 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
             "precompile_invalidation_mode": ctx.attr.precompile_invalidation_mode,
             "precompile_optimize_level": ctx.attr.precompile_optimize_level,
             "precompile_source_retention": ctx.attr.precompile_source_retention,
+            "pyi_deps": feature_pyi_deps,
+            "pyi_srcs": ctx.files.pyi_srcs,
         },
-        deps = ctx.attr.deps,
+        deps = feature_deps,
         direct_sources = direct_sources,
         kind = "executable",
     )
@@ -1497,7 +1505,6 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
     py_info = _add_provider_py_info(
         providers,
         ctx = ctx,
-        original_sources = direct_sources,
         required_py_files = required_py_files,
         imports = imports,
     )
@@ -2311,7 +2318,6 @@ def _add_provider_py_info(
         providers,
         *,
         ctx,
-        original_sources,
         required_py_files,
         imports):
     """Adds the PyInfo provider.
@@ -2319,8 +2325,6 @@ def _add_provider_py_info(
     Args:
         providers: list of providers to append to.
         ctx: The rule ctx.
-        original_sources: `depset[File]` the direct `.py` sources for the
-            target that were the original input sources.
         required_py_files: `depset[File]` the direct, `.py` sources for the
             target that **must** be included by downstream targets. This should
             only be Python source files. It should not include pyc files.
@@ -2331,7 +2335,6 @@ def _add_provider_py_info(
     """
     py_info, builtin_py_info = create_py_info(
         ctx,
-        original_sources = original_sources,
         required_py_files = required_py_files,
         imports = imports,
     )

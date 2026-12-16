@@ -123,6 +123,7 @@ _TARGETS = {
     "//python:py_runtime_info": True,
     "//python:py_runtime_pair": True,
     "//python:py_test": True,
+    "//python:py_type_checking_info": True,
     "//python:py_venv_symlinks_info": True,
     "//python:repositories": True,
     "//python:versions": True,
@@ -136,6 +137,11 @@ _LOADABLE_SYMBOLS = {
     "//python:py_info.bzl": [
         # keep sorted
         "PyInfo",
+    ],
+    "//python:py_type_checking_info.bzl": [
+        # keep sorted
+        "PyTypeCheckingDepsInfo",
+        "PyTypeCheckingInfo",
     ],
     "//python:py_venv_symlinks_info.bzl": [
         # keep sorted

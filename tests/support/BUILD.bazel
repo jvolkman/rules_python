@@ -20,6 +20,8 @@ package(
     default_visibility = ["//:__subpackages__"],
 )
 
+exports_files(["protobuf.patch"])
+
 current_build_settings(
     name = "current_build_settings",
 )

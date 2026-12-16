@@ -41,7 +41,7 @@ load(
     "filter_to_py_srcs",
 )
 load(":common_labels.bzl", "labels")
-load(":flags.bzl", "AddSrcsToRunfilesFlag")
+load(":flags.bzl", "AddSrcsToRunfilesFlag", "PyiDepsToRunfilesFlag")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_info.bzl", "PyInfo")
 load(":reexports.bzl", "BuiltinPyInfo")
@@ -149,6 +149,9 @@ def py_library_impl(ctx):
     _validate_srcs(ctx)
     direct_sources = filter_to_direct_sources(ctx.files.srcs)
 
+    propagate_pyi_deps = PyiDepsToRunfilesFlag.is_enabled(ctx)
+    feature_deps = ctx.attr.deps + ctx.attr.pyi_deps if propagate_pyi_deps else ctx.attr.deps
+    feature_pyi_deps = [] if propagate_pyi_deps else ctx.attr.pyi_deps
     feature_result = run_library_features(
         ctx,
         attrs = {
@@ -158,9 +161,10 @@ def py_library_impl(ctx):
             "precompile_invalidation_mode": ctx.attr.precompile_invalidation_mode,
             "precompile_optimize_level": ctx.attr.precompile_optimize_level,
             "precompile_source_retention": ctx.attr.precompile_source_retention,
+            "pyi_deps": feature_pyi_deps,
             "pyi_srcs": ctx.files.pyi_srcs,
         },
-        deps = ctx.attr.deps,
+        deps = feature_deps,
         direct_sources = direct_sources,
         kind = "library",
     )
@@ -183,7 +187,6 @@ def py_library_impl(ctx):
     cc_info = collect_cc_info(ctx)
     py_info, builtins_py_info = create_py_info(
         ctx,
-        original_sources = direct_sources,
         required_py_files = required_py_files,
         imports = imports,
     )

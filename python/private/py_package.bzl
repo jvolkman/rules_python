@@ -16,6 +16,7 @@
 load(":builders.bzl", "builders")
 load(":py_info.bzl", "PyInfoBuilder")
 load(":py_precompile_info.bzl", "PyPrecompileInfo")
+load(":py_type_checking_info.bzl", "PyTypeCheckingInfo")
 
 def _path_inside_wheel(input_file):
     # input_file.short_path is sometimes relative ("../${repository_root}/foobar")
@@ -42,9 +43,10 @@ def _py_package_impl(ctx):
         py_info.merge_target(dep)
         if PyPrecompileInfo in dep:
             inputs.add(dep[PyPrecompileInfo].transitive_pyc_files)
+        if PyTypeCheckingInfo in dep:
+            inputs.add(dep[PyTypeCheckingInfo].transitive_pyi_files)
     py_info = py_info.build()
     inputs.add(py_info.transitive_sources)
-    inputs.add(py_info.transitive_pyi_files)
 
     inputs = inputs.build()
 

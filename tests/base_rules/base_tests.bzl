@@ -18,9 +18,14 @@ load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "PREVENT_IMPLICIT_BUILDING_TAGS", rt_util = "util")
 load("//python:py_info.bzl", "PyInfo")
 load("//python:py_library.bzl", "py_library")
+load("//python:py_type_checking_info.bzl", "PyTypeCheckingInfo")
 load("//python/private:reexports.bzl", "BuiltinPyInfo")  # buildifier: disable=bzl-visibility
 load("//tests/base_rules:util.bzl", pt_util = "util")
-load("//tests/support:py_info_subject.bzl", "py_info_subject")
+load(
+    "//tests/support:py_info_subject.bzl",
+    "py_info_subject",
+    "py_type_checking_info_subject",
+)
 
 _tests = []
 
@@ -86,26 +91,30 @@ def _test_py_info_populated_impl(env, target):
         PyInfo,
         factory = py_info_subject,
     )
-    info.direct_original_sources().contains_exactly([
-        "{package}/test_py_info_populated_subject.py",
-    ])
-    info.transitive_original_sources().contains_exactly([
-        "{package}/test_py_info_populated_subject.py",
-    ])
     info.imports().contains_exactly([])
-
-    info.direct_pyi_files().contains_exactly([
-        "{package}/subject.pyi",
-    ])
-    info.transitive_pyi_files().contains_exactly([
-        "{package}/lib2.pyi",
-        "{package}/subject.pyi",
-    ])
     info.transitive_sources().contains_exactly([
         "{package}/test_py_info_populated_subject.py",
     ])
 
-    tc_info = info.type_checking_info()
+    tc = env.expect.that_target(target).provider(
+        PyTypeCheckingInfo,
+        factory = py_type_checking_info_subject,
+    )
+    tc.direct_original_sources().contains_exactly([
+        "{package}/test_py_info_populated_subject.py",
+    ])
+    tc.transitive_original_sources().contains_exactly([
+        "{package}/test_py_info_populated_subject.py",
+    ])
+    tc.direct_pyi_files().contains_exactly([
+        "{package}/subject.pyi",
+    ])
+    tc.transitive_pyi_files().contains_exactly([
+        "{package}/lib2.pyi",
+        "{package}/subject.pyi",
+    ])
+
+    tc_info = tc.type_checking_info()
     tc_info.transitive_sources().contains_exactly([
         "{package}/lib2.py",
     ])

@@ -356,29 +356,21 @@ def collect_runfiles(ctx, files = depset()):
 def create_py_info(
         ctx,
         *,
-        original_sources,
         required_py_files,
         imports):
     """Create PyInfo provider.
 
     Args:
         ctx: rule ctx.
-        original_sources: `depset[File]`; the original input sources from `srcs`
         required_py_files: `depset[File]`; the direct, `.py` sources for the
             target that **must** be included by downstream targets. This should
             only be Python source files. It should not include pyc files.
         imports: depset of strings; the import path values to propagate.
 
     Returns:
-        A tuple of the PyInfo instance and a depset of the
-        transitive sources collected from dependencies (the latter is only
-        necessary for deprecated extra actions support).
+        A tuple of the PyInfo instance and a BuiltinPyInfo instance (or None).
     """
     py_info = PyInfoBuilder.new()
-    py_info.direct_original_sources.add(original_sources)
-    py_info.direct_pyi_files.add(ctx.files.pyi_srcs)
-    py_info.transitive_original_sources.add(original_sources)
-    py_info.transitive_pyi_files.add(ctx.files.pyi_srcs)
     py_info.imports.add(imports)
     py_info.merge_has_py2_only_sources(ctx.attr.srcs_version in ("PY2", "PY2ONLY"))
     py_info.merge_has_py3_only_sources(ctx.attr.srcs_version in ("PY3", "PY3ONLY"))
@@ -401,16 +393,13 @@ def create_py_info(
         hasattr(ctx.attr, "_pyi_deps_to_runfiles_flag") and
         PyiDepsToRunfilesFlag.is_enabled(ctx)
     )
-    for target in ctx.attr.pyi_deps:
-        # PyInfo may not be present e.g. cc_library rules.
-        if (PyInfo in target or
-            CorePyInfo in target or
-            (BuiltinPyInfo != None and BuiltinPyInfo in target)):
-            target_py_info = _get_py_info(target)
-            if propagate_pyi_deps:
-                py_info.merge(target_py_info)
-            else:
-                py_info.merge_type_checking(target_py_info)
+    if propagate_pyi_deps:
+        for target in ctx.attr.pyi_deps:
+            # PyInfo may not be present e.g. cc_library rules.
+            if (PyInfo in target or
+                CorePyInfo in target or
+                (BuiltinPyInfo != None and BuiltinPyInfo in target)):
+                py_info.merge(_get_py_info(target))
 
     py_info.transitive_sources.add(required_py_files)
 

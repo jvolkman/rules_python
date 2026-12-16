@@ -696,6 +696,7 @@ bzl_library(
         ":builders",
         ":py_info",
         ":py_precompile_info",
+        ":py_type_checking_info",
     ],
 )
 
@@ -786,6 +787,11 @@ bzl_library(
 )
 
 bzl_library(
+    name = "py_type_checking_info",
+    srcs = ["py_type_checking_info.bzl"],
+)
+
+bzl_library(
     name = "py_venv_symlinks_info",
     srcs = ["py_venv_symlinks_info.bzl"],
 )
@@ -795,8 +801,8 @@ bzl_library(
     srcs = ["py_wheel.bzl"],
     deps = [
         ":attributes",
-        ":py_info",
         ":py_package",
+        ":py_type_checking_info",
         ":rule_builders",
         ":stamp_impl",
         ":toolchain_types",
@@ -969,6 +975,17 @@ bzl_library(
         ":common_labels",
         "@bazel_skylib//lib:collections",
         "@rules_python_internal//:extra_transition_settings",
+    ],
+)
+
+bzl_library(
+    name = "type_checking",
+    srcs = ["type_checking.bzl"],
+    deps = [
+        ":py_info",
+        ":py_interface",
+        ":py_type_checking_info",
+        ":reexports",
     ],
 )
 

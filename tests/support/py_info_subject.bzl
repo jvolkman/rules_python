@@ -19,15 +19,10 @@ def _new_py_info_subject(info, *, meta):
     # buildifier: disable=uninitialized
     public = struct(
         # go/keep-sorted start
-        direct_original_sources = lambda *a, **k: _py_info_subject_direct_original_sources(self, *a, **k),
-        direct_pyi_files = lambda *a, **k: _py_info_subject_direct_pyi_files(self, *a, **k),
         has_py2_only_sources = lambda *a, **k: _py_info_subject_has_py2_only_sources(self, *a, **k),
         has_py3_only_sources = lambda *a, **k: _py_info_subject_has_py3_only_sources(self, *a, **k),
         imports = lambda *a, **k: _py_info_subject_imports(self, *a, **k),
-        transitive_original_sources = lambda *a, **k: _py_info_subject_transitive_original_sources(self, *a, **k),
-        transitive_pyi_files = lambda *a, **k: _py_info_subject_transitive_pyi_files(self, *a, **k),
         transitive_sources = lambda *a, **k: _py_info_subject_transitive_sources(self, *a, **k),
-        type_checking_info = lambda *a, **k: _py_info_subject_type_checking_info(self, *a, **k),
         uses_shared_libraries = lambda *a, **k: _py_info_subject_uses_shared_libraries(self, *a, **k),
         # go/keep-sorted end
     )
@@ -76,20 +71,49 @@ def py_precompile_info_subject(info, *, meta):
         ),
     )
 
-def _py_info_subject_direct_original_sources(self):
-    """Returns a `DepsetFileSubject` for the `direct_original_sources` attribute.
-    """
-    return subjects.depset_file(
-        self.actual.direct_original_sources,
-        meta = self.meta.derive("direct_original_sources()"),
+def _py_type_checking_deps_info_subject(info, *, meta):
+    return struct(
+        imports = lambda: subjects.collection(
+            info.imports.to_list(),
+            meta = meta.derive("imports()"),
+        ),
+        transitive_original_sources = lambda: subjects.depset_file(
+            info.transitive_original_sources,
+            meta = meta.derive("transitive_original_sources()"),
+        ),
+        transitive_pyi_files = lambda: subjects.depset_file(
+            info.transitive_pyi_files,
+            meta = meta.derive("transitive_pyi_files()"),
+        ),
+        transitive_sources = lambda: subjects.depset_file(
+            info.transitive_sources,
+            meta = meta.derive("transitive_sources()"),
+        ),
     )
 
-def _py_info_subject_direct_pyi_files(self):
-    """Returns a `DepsetFileSubject` for the `direct_pyi_files` attribute.
-    """
-    return subjects.depset_file(
-        self.actual.direct_pyi_files,
-        meta = self.meta.derive("direct_pyi_files()"),
+def py_type_checking_info_subject(info, *, meta):
+    """Creates a subject for a PyTypeCheckingInfo provider instance."""
+    return struct(
+        direct_original_sources = lambda: subjects.depset_file(
+            info.direct_original_sources,
+            meta = meta.derive("direct_original_sources()"),
+        ),
+        direct_pyi_files = lambda: subjects.depset_file(
+            info.direct_pyi_files,
+            meta = meta.derive("direct_pyi_files()"),
+        ),
+        transitive_original_sources = lambda: subjects.depset_file(
+            info.transitive_original_sources,
+            meta = meta.derive("transitive_original_sources()"),
+        ),
+        transitive_pyi_files = lambda: subjects.depset_file(
+            info.transitive_pyi_files,
+            meta = meta.derive("transitive_pyi_files()"),
+        ),
+        type_checking_info = lambda: _py_type_checking_deps_info_subject(
+            info.type_checking_info,
+            meta = meta.derive("type_checking_info()"),
+        ),
     )
 
 def _py_info_subject_has_py2_only_sources(self):
@@ -122,24 +146,6 @@ def _py_info_subject_imports(self):
         meta = self.meta.derive("imports()"),
     )
 
-def _py_info_subject_transitive_original_sources(self):
-    """Returns a `DepsetFileSubject` for the `transitive_original_sources` attribute.
-
-    Method: PyInfoSubject.transitive_original_sources
-    """
-    return subjects.depset_file(
-        self.actual.transitive_original_sources,
-        meta = self.meta.derive("transitive_original_sources()"),
-    )
-
-def _py_info_subject_transitive_pyi_files(self):
-    """Returns a `DepsetFileSubject` for the `transitive_pyi_files` attribute.
-    """
-    return subjects.depset_file(
-        self.actual.transitive_pyi_files,
-        meta = self.meta.derive("transitive_pyi_files()"),
-    )
-
 def _py_info_subject_transitive_sources(self):
     """Returns a `DepsetFileSubject` for the `transitive_sources` attribute.
 
@@ -148,16 +154,6 @@ def _py_info_subject_transitive_sources(self):
     return subjects.depset_file(
         self.actual.transitive_sources,
         meta = self.meta.derive("transitive_sources()"),
-    )
-
-def _py_info_subject_type_checking_info(self):
-    """Returns a `PyInfoSubject` for the `type_checking_info` attribute.
-
-    Method: PyInfoSubject.type_checking_info
-    """
-    return _new_py_info_subject(
-        self.actual.type_checking_info,
-        meta = self.meta.derive("type_checking_info()"),
     )
 
 def _py_info_subject_uses_shared_libraries(self):

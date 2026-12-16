@@ -1,0 +1,69 @@
+--- a/pyrefly/private/pyrefly.bzl
++++ b/pyrefly/private/pyrefly.bzl
+@@ -16,6 +16,7 @@
+ 
+ load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+ load("@rules_python//python:py_info.bzl", "PyInfo")
++load("@rules_python//python:py_type_checking_info.bzl", "PyTypeCheckingInfo")
+ 
+ _PYTHON_TOOLCHAIN_TYPE = Label("@rules_python//python:toolchain_type")
+ _PYREFLY_TOOLCHAIN_TYPE = Label("//pyrefly:toolchain_type")
+@@ -106,21 +107,24 @@
+     return sorted(roots.keys())
+ 
+ def _direct_sources(target):
+-    return _filter_owned_files(target[PyInfo].direct_original_sources.to_list(), "py", target)
++    if PyTypeCheckingInfo not in target:
++        return []
++    return _filter_owned_files(
++        target[PyTypeCheckingInfo].direct_original_sources.to_list(),
++        "py",
++        target,
++    )
+ 
+ def _direct_stubs(target):
+-    py_info = target[PyInfo]
+-    if not hasattr(py_info, "direct_pyi_files"):
++    if PyTypeCheckingInfo not in target:
+         return []
+-    return _filter_owned_files(py_info.direct_pyi_files.to_list(), "pyi", target)
++    return _filter_owned_files(target[PyTypeCheckingInfo].direct_pyi_files.to_list(), "pyi", target)
+ 
+-def _transitive_sources(py_info):
+-    return _filter_files(py_info.transitive_original_sources.to_list(), "py")
++def _transitive_sources(tc_info):
++    return _filter_files(tc_info.transitive_original_sources.to_list(), "py")
+ 
+-def _transitive_stubs(py_info):
+-    if not hasattr(py_info, "transitive_pyi_files"):
+-        return []
+-    return _filter_files(py_info.transitive_pyi_files.to_list(), "pyi")
++def _transitive_stubs(tc_info):
++    return _filter_files(tc_info.transitive_pyi_files.to_list(), "pyi")
+ 
+ def _find_main_file(ctx, direct_sources):
+     if not hasattr(ctx.rule.attr, "main"):
+@@ -221,10 +225,10 @@
+     }
+ 
+ def _bazel_check_input(target, ctx):
+-    py_info = target[PyInfo]
++    tc_info = target[PyTypeCheckingInfo]
+     direct_sources = _direct_sources(target)
+     direct_stubs = _direct_stubs(target)
+-    transitive_files = _transitive_sources(py_info) + _transitive_stubs(py_info)
++    transitive_files = _transitive_sources(tc_info) + _transitive_stubs(tc_info)
+ 
+     return {
+         "check_roots": {
+@@ -238,8 +242,8 @@
+     }
+ 
+ def _bazel_check_inputs(target):
+-    py_info = target[PyInfo]
+-    return _transitive_sources(py_info) + _transitive_stubs(py_info)
++    tc_info = target[PyTypeCheckingInfo]
++    return _transitive_sources(tc_info) + _transitive_stubs(tc_info)
+ 
+ def _resolve_pyrefly_executable(ctx):
+     if hasattr(ctx.attr, "_pyrefly_cli") and ctx.attr._pyrefly_cli:

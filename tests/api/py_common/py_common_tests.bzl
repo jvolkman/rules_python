@@ -25,7 +25,7 @@ def _test_merge_py_infos(name):
     rt_util.helper_target(
         native.filegroup,
         name = name + "_subject",
-        srcs = ["f1.py", "f1.pyc", "f2.py", "f2.pyc"],
+        srcs = ["f1.py", "f2.py"],
     )
     analysis_test(
         name = name,
@@ -35,16 +35,16 @@ def _test_merge_py_infos(name):
     )
 
 def _test_merge_py_infos_impl(env, target):
-    f1_py, f1_pyc, f2_py, f2_pyc = target[DefaultInfo].files.to_list()
+    f1_py, f2_py = target[DefaultInfo].files.to_list()
 
     py_common = _py_common.get(env.ctx)
 
     py1 = py_common.PyInfoBuilder()
-    py1.direct_original_sources.add(f1_pyc)
+    py1.imports.add("p1")
     py1.transitive_sources.add(f1_py)
 
     py2 = py_common.PyInfoBuilder()
-    py1.direct_original_sources.add(f2_pyc)
+    py2.imports.add("p2")
     py2.transitive_sources.add(f2_py)
 
     actual = py_info_subject(
@@ -52,8 +52,8 @@ def _test_merge_py_infos_impl(env, target):
         meta = env.expect.meta,
     )
 
+    actual.imports().contains_exactly(["p1", "p2"])
     actual.transitive_sources().contains_exactly([f1_py.path, f2_py.path])
-    actual.direct_original_sources().contains_exactly([f1_pyc.path, f2_pyc.path])
 
 _tests.append(_test_merge_py_infos)
 

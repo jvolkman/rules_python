@@ -6,9 +6,14 @@ load("@rules_testing//lib:util.bzl", rt_util = "util")
 load("//python:py_info.bzl", "PyInfo")
 load("//python:py_library.bzl", "py_library")
 load("//python:py_runtime_info.bzl", "PyRuntimeInfo")
+load("//python:py_type_checking_info.bzl", "PyTypeCheckingInfo")
 load("//tests/base_rules:base_tests.bzl", "create_base_tests")
 load("//tests/base_rules:util.bzl", pt_util = "util")
-load("//tests/support:py_info_subject.bzl", "py_info_subject")
+load(
+    "//tests/support:py_info_subject.bzl",
+    "py_info_subject",
+    "py_type_checking_info_subject",
+)
 
 _tests = []
 
@@ -298,8 +303,8 @@ def _test_pyi_srcs_not_propagated_via_srcs(name, config):
 
 def _test_pyi_srcs_not_propagated_via_srcs_impl(env, target):
     info = env.expect.that_target(target).provider(
-        PyInfo,
-        factory = py_info_subject,
+        PyTypeCheckingInfo,
+        factory = py_type_checking_info_subject,
     )
     info.transitive_pyi_files().contains_exactly([])
 
@@ -326,14 +331,72 @@ def _test_pyi_srcs_propagated_via_deps(name, config):
 
 def _test_pyi_srcs_propagated_via_deps_impl(env, target):
     info = env.expect.that_target(target).provider(
-        PyInfo,
-        factory = py_info_subject,
+        PyTypeCheckingInfo,
+        factory = py_type_checking_info_subject,
     )
     info.transitive_pyi_files().contains_exactly([
         "{package}/lib.pyi",
     ])
 
 _tests.append(_test_pyi_srcs_propagated_via_deps)
+
+def _test_pyi_deps_propagates_type_checking_info(name, config):
+    rt_util.helper_target(
+        config.rule,
+        name = name + "_stub",
+        srcs = ["stub.py"],
+        pyi_srcs = ["stub.pyi"],
+        imports = ["stub_import"],
+    )
+    rt_util.helper_target(
+        config.rule,
+        name = name + "_mid",
+        srcs = ["mid.py"],
+        pyi_deps = [name + "_stub"],
+    )
+    rt_util.helper_target(
+        config.rule,
+        name = name + "_subject",
+        srcs = ["top.py"],
+        deps = [name + "_mid"],
+    )
+    analysis_test(
+        name = name,
+        target = name + "_subject",
+        impl = _test_pyi_deps_propagates_type_checking_info_impl,
+    )
+
+def _test_pyi_deps_propagates_type_checking_info_impl(env, target):
+    py_info = env.expect.that_target(target).provider(
+        PyInfo,
+        factory = py_info_subject,
+    )
+    py_info.transitive_sources().contains_exactly([
+        "{package}/mid.py",
+        "{package}/top.py",
+    ])
+    py_info.imports().contains_exactly([])
+
+    tc = env.expect.that_target(target).provider(
+        PyTypeCheckingInfo,
+        factory = py_type_checking_info_subject,
+    )
+    tc.transitive_original_sources().contains_exactly([
+        "{package}/mid.py",
+        "{package}/top.py",
+    ])
+    tc.transitive_pyi_files().contains_exactly([
+        "{package}/stub.pyi",
+    ])
+    tc_deps = tc.type_checking_info()
+    tc_deps.transitive_sources().contains_exactly(["{package}/stub.py"])
+    tc_deps.transitive_original_sources().contains_exactly(["{package}/stub.py"])
+    tc_deps.transitive_pyi_files().contains_exactly(["{package}/stub.pyi"])
+    tc_deps.imports().contains_exactly([
+        "{}/{}/stub_import".format(env.ctx.workspace_name, target.label.package),
+    ])
+
+_tests.append(_test_pyi_deps_propagates_type_checking_info)
 
 def py_library_test_suite(name):
     config = struct(rule = py_library, base_test_rule = py_library)

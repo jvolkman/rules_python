@@ -2,6 +2,8 @@ load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 
 package(default_visibility = ["//:__subpackages__"])
 
+exports_files(["rules_pyrefly.patch"])
+
 bzl_library(
     name = "pyrefly",
     srcs = ["pyrefly.bzl"],

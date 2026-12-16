@@ -19,8 +19,8 @@ load(
     "get_shrubbery_tool",
 )
 load(":attributes.bzl", "CONFIG_SETTINGS_ATTR", "apply_config_settings_attr")
-load(":py_info.bzl", "PyInfo")
 load(":py_package.bzl", "py_package_lib")
+load(":py_type_checking_info.bzl", "PyTypeCheckingInfo")
 load(":rule_builders.bzl", "ruleb")
 load(":stamp_impl.bzl", "is_stamping_enabled")
 load(
@@ -421,8 +421,8 @@ def _py_wheel_impl(ctx):
 
     direct_pyi_files = []
     for dep in ctx.attr.deps:
-        if PyInfo in dep:
-            direct_pyi_files.extend(dep[PyInfo].direct_pyi_files.to_list())
+        if PyTypeCheckingInfo in dep:
+            direct_pyi_files.extend(dep[PyTypeCheckingInfo].direct_pyi_files.to_list())
 
     inputs_to_package = depset(
         direct = ctx.files.deps + direct_pyi_files,

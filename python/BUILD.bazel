@@ -407,6 +407,12 @@ alias(
 )
 
 bzl_library(
+    name = "py_type_checking_info",
+    srcs = ["py_type_checking_info.bzl"],
+    deps = ["//python/private:py_type_checking_info"],
+)
+
+bzl_library(
     name = "py_venv_symlinks_info",
     srcs = ["py_venv_symlinks_info.bzl"],
     deps = ["//python/private:py_venv_symlinks_info"],

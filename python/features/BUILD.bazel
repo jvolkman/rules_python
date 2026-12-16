@@ -1,10 +1,13 @@
 load("@py_interface//:features.bzl", "py_library_features")
 load("//python/private:precompile.bzl", "precompile_feature")
+load("//python/private:type_checking.bzl", "type_checking_feature")
 load("//python/private:venv_symlinks.bzl", "venv_symlinks_feature")
 
 package(default_visibility = ["//visibility:public"])
 
 precompile_feature(name = "precompile")
+
+type_checking_feature(name = "type_checking")
 
 venv_symlinks_feature(name = "venv_symlinks")
 
@@ -12,6 +15,7 @@ py_library_features(
     name = "defaults",
     library_features = [
         ":precompile",
+        ":type_checking",
         ":venv_symlinks",
     ],
 )
