@@ -1,0 +1,18 @@
+package(default_visibility = ["//visibility:public"])
+
+toolchain_type(name = "library_features_toolchain_type")
+
+exports_files([
+    "features.bzl",
+    "py_info.bzl",
+    "py_library.bzl",
+])
+
+filegroup(
+    name = "bzl_srcs",
+    srcs = [
+        "features.bzl",
+        "py_info.bzl",
+        "py_library.bzl",
+    ],
+)

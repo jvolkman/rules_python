@@ -1,0 +1,6 @@
+"""Minimal neutral Python interface module for Bazel."""
+
+module(
+    name = "py_interface",
+    version = "0.0.0",
+)

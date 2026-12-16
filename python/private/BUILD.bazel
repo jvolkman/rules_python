@@ -623,8 +623,17 @@ bzl_library(
     srcs = ["py_info.bzl"],
     deps = [
         ":builders",
+        ":py_interface",
         ":reexports",
     ],
+)
+
+# @py_interface stays zero-dependency (no bazel_skylib), so wrap its .bzl files
+# here just like @bazel_tools above.
+# keep
+bzl_library(
+    name = "py_interface",
+    srcs = ["@py_interface//:bzl_srcs"],
 )
 
 bzl_library(
