@@ -1,0 +1,71 @@
+load("@py_interface//:features.bzl", "py_library_features")
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+load(":stamp_feature.bzl", "check_stamp_test", "stamp_feature")
+
+stamp_feature(name = "stamp")
+
+py_library_features(
+    name = "all_features",
+    library_features = [
+        "@rules_python//python/features:defaults",
+        ":stamp",
+    ],
+)
+
+toolchain(
+    name = "all_features_toolchain",
+    toolchain = ":all_features",
+    toolchain_type = "@py_interface//:library_features_toolchain_type",
+)
+
+py_library(
+    name = "greeter",
+    srcs = ["greeter.py"],
+    deps = ["@fake_protobuf//:pb_runtime"],
+)
+
+py_binary(
+    name = "demo",
+    srcs = ["demo.py"],
+    deps = [":greeter"],
+)
+
+py_test(
+    name = "precompile_enabled_test",
+    srcs = ["precompile_test.py"],
+    config_settings = {
+        "@rules_python//python/config_settings:precompile": "force_enabled",
+    },
+    env = {
+        "EXPECT_PYC": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    },
+    main = "precompile_test.py",
+    deps = [":greeter"],
+)
+
+py_test(
+    name = "precompile_disabled_test",
+    srcs = ["precompile_test.py"],
+    config_settings = {
+        "@rules_python//python/config_settings:precompile": "force_disabled",
+    },
+    env = {
+        "EXPECT_PYC": "0",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    },
+    main = "precompile_test.py",
+    deps = [":greeter"],
+)
+
+check_stamp_test(
+    name = "stamp_test",
+    expect_suffixes = [
+        "//:demo",
+        "//:greeter",
+        "//:pb_runtime",
+    ],
+    target = ":demo",
+)

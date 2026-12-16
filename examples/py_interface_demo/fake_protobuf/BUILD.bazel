@@ -1,0 +1,8 @@
+load("@py_interface//:py_library.bzl", "py_library")
+
+py_library(
+    name = "pb_runtime",
+    srcs = ["pb_runtime.py"],
+    imports = ["."],
+    visibility = ["//visibility:public"],
+)

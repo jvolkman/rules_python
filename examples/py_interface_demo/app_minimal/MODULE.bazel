@@ -1,0 +1,19 @@
+"""Alternative consumer using py_interface with zero rules_python dependency."""
+
+module(
+    name = "app_minimal",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "py_interface", version = "0.0.0")
+bazel_dep(name = "fake_protobuf", version = "0.0.0")
+
+local_path_override(
+    module_name = "py_interface",
+    path = "../../../py_interface",
+)
+
+local_path_override(
+    module_name = "fake_protobuf",
+    path = "../fake_protobuf",
+)

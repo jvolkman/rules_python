@@ -1,0 +1,17 @@
+load("@py_interface//:py_library.bzl", "py_library")
+load(":alt_rules.bzl", "alt_py_check_test")
+
+py_library(
+    name = "app",
+    srcs = ["app.py"],
+    deps = ["@fake_protobuf//:pb_runtime"],
+)
+
+alt_py_check_test(
+    name = "check_test",
+    expect_source_suffixes = [
+        "app.py",
+        "pb_runtime.py",
+    ],
+    deps = [":app"],
+)

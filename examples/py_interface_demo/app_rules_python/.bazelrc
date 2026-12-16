@@ -1,0 +1,2 @@
+import %workspace%/../downloader_cfg.bazelrc
+common --lockfile_mode=off

@@ -1,0 +1,8 @@
+"""Minimal third-party Python module depending only on py_interface."""
+
+module(
+    name = "fake_protobuf",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "py_interface", version = "0.0.0")
