@@ -358,8 +358,7 @@ def create_py_info(
         *,
         original_sources,
         required_py_files,
-        imports,
-        venv_symlinks = []):
+        imports):
     """Create PyInfo provider.
 
     Args:
@@ -369,8 +368,6 @@ def create_py_info(
             target that **must** be included by downstream targets. This should
             only be Python source files. It should not include pyc files.
         imports: depset of strings; the import path values to propagate.
-        venv_symlinks: {type}`list[VenvSymlinkEntry]` instances for
-            symlinks to create in the consuming binary's venv.
 
     Returns:
         A tuple of the PyInfo instance and a depset of the
@@ -378,7 +375,6 @@ def create_py_info(
         necessary for deprecated extra actions support).
     """
     py_info = PyInfoBuilder.new()
-    py_info.venv_symlinks.add(venv_symlinks)
     py_info.direct_original_sources.add(original_sources)
     py_info.direct_pyi_files.add(ctx.files.pyi_srcs)
     py_info.transitive_original_sources.add(original_sources)

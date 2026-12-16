@@ -2,7 +2,13 @@
 
 load("//python/private:attributes.bzl", "WINDOWS_CONSTRAINTS_ATTRS")
 load("//python/private:common.bzl", "is_windows_platform", "runfiles_root_path")
-load("//python/private:py_info.bzl", "PyInfoBuilder", "VenvSymlinkEntry", "VenvSymlinkKind")
+load("//python/private:py_info.bzl", "PyInfoBuilder")
+load(
+    "//python/private:py_venv_symlinks_info.bzl",
+    "PyVenvSymlinksInfo",
+    "VenvSymlinkEntry",
+    "VenvSymlinkKind",
+)
 load("//python/private:rule_builders.bzl", "ruleb")
 load("//python/private:toolchain_types.bzl", "SHRUBBERY_TOOLCHAIN_TYPE")
 load("//python/private/toolchains:shrubbery_toolchain.bzl", "get_shrubbery_tool")
@@ -67,13 +73,12 @@ def _venv_rewrite_shebang_impl(ctx):
         version = ctx.attr.version,
         files = depset([out_file]),
     )
-    builder = PyInfoBuilder.new()
-    builder.venv_symlinks.add([symlink])
-    py_info = builder.build()
+    py_info = PyInfoBuilder.new().build()
 
     return [
         DefaultInfo(files = depset([out_file]), executable = out_file),
         py_info,
+        PyVenvSymlinksInfo(venv_symlinks = depset([symlink])),
     ]
 
 _builder = ruleb.Rule(

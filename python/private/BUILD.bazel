@@ -608,6 +608,7 @@ bzl_library(
         ":py_interface",
         ":py_internal",
         ":py_precompile_info",
+        ":py_venv_symlinks_info",
         ":reexports",
         ":rule_builders",
         ":sentinel_impl",
@@ -667,15 +668,12 @@ bzl_library(
         ":common",
         ":common_labels",
         ":flags",
-        ":normalize_name",
         ":py_cc_link_params_info",
         ":py_info",
         ":py_interface",
         ":reexports",
         ":rule_builders",
-        ":venv_runfiles",
         "@bazel_skylib//lib:dicts",
-        "@bazel_skylib//lib:paths",
     ],
 )
 
@@ -785,6 +783,11 @@ bzl_library(
         "@bazel_skylib//lib:selects",
         "@platforms//host:constraints_lib",
     ],
+)
+
+bzl_library(
+    name = "py_venv_symlinks_info",
+    srcs = ["py_venv_symlinks_info.bzl"],
 )
 
 bzl_library(
@@ -980,9 +983,23 @@ bzl_library(
     srcs = ["venv_runfiles.bzl"],
     deps = [
         ":common",
-        ":py_info",
+        ":py_venv_symlinks_info",
         ":util",
         "@bazel_skylib//lib:paths",
+    ],
+)
+
+bzl_library(
+    name = "venv_symlinks",
+    srcs = ["venv_symlinks.bzl"],
+    deps = [
+        ":flags",
+        ":normalize_name",
+        ":py_interface",
+        ":py_venv_symlinks_info",
+        ":venv_runfiles",
+        "@bazel_skylib//lib:paths",
+        "@bazel_skylib//rules:common_settings",
     ],
 )
 

@@ -14,7 +14,6 @@
 """Common code for implementing py_library rules."""
 
 load("@bazel_skylib//lib:dicts.bzl", "dicts")
-load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load(
     "@py_interface//:py_library.bzl",
@@ -42,13 +41,11 @@ load(
     "filter_to_py_srcs",
 )
 load(":common_labels.bzl", "labels")
-load(":flags.bzl", "AddSrcsToRunfilesFlag", "VenvsSitePackages")
-load(":normalize_name.bzl", "normalize_name")
+load(":flags.bzl", "AddSrcsToRunfilesFlag")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_info.bzl", "PyInfo")
 load(":reexports.bzl", "BuiltinPyInfo")
 load(":rule_builders.bzl", "ruleb")
-load(":venv_runfiles.bzl", "get_venv_symlinks")
 
 LIBRARY_ATTRS = dicts.add(
     COMMON_ATTRS,
@@ -85,7 +82,8 @@ won't be understood as namespace packages; they'll be seen as regular packages. 
 likely lead to conflicts with other targets that contribute to the namespace.
 
 :::{seealso}
-This attributes populates {obj}`PyInfo.venv_symlinks`.
+This attribute populates `PyVenvSymlinksInfo.venv_symlinks` via the
+`venv_symlinks` library feature.
 :::
 
 :::{versionadded} 1.4.0
@@ -150,23 +148,23 @@ def py_library_impl(ctx):
     """
     _validate_srcs(ctx)
     direct_sources = filter_to_direct_sources(ctx.files.srcs)
-    imports, venv_symlinks = _get_imports_and_venv_symlinks(ctx)
 
-    feature_imports = builders.DepsetBuilder()
-    feature_imports.add(imports)
     feature_result = run_library_features(
         ctx,
         attrs = {
+            "experimental_venvs_site_packages": ctx.attr.experimental_venvs_site_packages,
+            "namespace_package_files": ctx.files.namespace_package_files,
             "precompile": ctx.attr.precompile,
             "precompile_invalidation_mode": ctx.attr.precompile_invalidation_mode,
             "precompile_optimize_level": ctx.attr.precompile_optimize_level,
             "precompile_source_retention": ctx.attr.precompile_source_retention,
+            "pyi_srcs": ctx.files.pyi_srcs,
         },
         deps = ctx.attr.deps,
         direct_sources = direct_sources,
-        imports = feature_imports.build(),
         kind = "library",
     )
+    imports = depset() if feature_result.omit_direct_imports else collect_imports(ctx)
 
     required_py_files = filter_to_py_srcs(feature_result.keep_sources)
 
@@ -188,7 +186,6 @@ def py_library_impl(ctx):
         original_sources = direct_sources,
         required_py_files = required_py_files,
         imports = imports,
-        venv_symlinks = venv_symlinks,
     )
 
     providers = [
@@ -224,86 +221,6 @@ more information.
 Source files are no longer added to the runfiles directly.
 :::
 """
-
-def get_package_and_version(data_files):
-    """Return package name and version
-
-    If the package comes from PyPI then it will have a `.dist-info` as part of `data`, which
-    allows us to get the name of the package and its version.
-
-    Args:
-        data_files: {type}`list[File]` the files in the library's `data`
-            attribute.
-
-    Returns:
-        {type}`tuple[str | None, str | None]` the distribution name, lowercased
-        with runs of `-`, `_` and `.` turned into `_` (e.g. `google_cloud_storage`),
-        and the version as it is spelled in the name of the `.dist-info`
-        directory; `(None, None)` without a `.dist-info/METADATA` file.
-    """
-    dist_info_metadata = None
-    for d in data_files:
-        # work on case insensitive FSes
-        if d.basename.lower() != "metadata":
-            continue
-
-        if d.dirname.endswith(".dist-info"):
-            dist_info_metadata = d
-
-    if not dist_info_metadata:
-        return None, None
-
-    # in order to be able to have replacements in the venv, we have to add a
-    # third value into the venv_symlinks, which would be the normalized
-    # package name. This allows us to ensure that we can replace the `dist-info`
-    # directories by checking if the package key is there.
-    dist_info_dir = paths.basename(dist_info_metadata.dirname)
-    package, _, _suffix = dist_info_dir.rpartition(".dist-info")
-    package, _, version_str = package.rpartition("-")
-    return (
-        normalize_name(package),  # will have no dashes
-        version_str,  # will have no dashes either
-    )
-
-def _get_imports_and_venv_symlinks(ctx):
-    imports = depset()
-    venv_symlinks = []
-    if VenvsSitePackages.is_enabled(ctx):
-        package, version_str = get_package_and_version(ctx.files.data)
-
-        # NOTE: Already a list, but buildifier thinks its a depset and
-        # adds to_list() calls later.
-        imports = list(ctx.attr.imports)
-        if len(imports) == 0:
-            fail("When venvs_site_packages is enabled, exactly one `imports` " +
-                 "value must be specified, got 0")
-        elif len(imports) > 1:
-            fail("When venvs_site_packages is enabled, exactly one `imports` " +
-                 "value must be specified, got {}".format(imports))
-
-        site_packages_root = paths.normalize(paths.join(
-            ctx.label.package,
-            imports[0],
-        ))
-
-        # Prevent escaping out of the repo root.
-        if site_packages_root.startswith("../") or site_packages_root == "..":
-            fail(("Invalid `imports` value '{}': resolves to '{}' which is " +
-                  "above the repo root").format(
-                imports[0],
-                site_packages_root,
-            ))
-        venv_symlinks = get_venv_symlinks(
-            ctx,
-            ctx.files.srcs + ctx.files.data + ctx.files.pyi_srcs,
-            package,
-            version_str,
-            site_packages_root = site_packages_root,
-            namespace_package_files = ctx.files.namespace_package_files,
-        )
-    else:
-        imports = collect_imports(ctx)
-    return imports, venv_symlinks
 
 _MaybeBuiltinPyInfo = [BuiltinPyInfo] if BuiltinPyInfo != None else []
 

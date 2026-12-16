@@ -17,390 +17,6 @@ load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load(":builders.bzl", "builders")
 load(":reexports.bzl", "BuiltinPyInfo")
 
-def _VenvSymlinkKind_typedef():
-    """An enum of types of venv directories.
-
-    :::{field} BIN
-    :type: object
-
-    Indicates to create paths under the directory that has binaries
-    within the venv.
-    :::
-
-    :::{field} LIB
-    :type: object
-
-    Indicates to create paths under the venv's site-packages directory.
-    :::
-
-    :::{field} INCLUDE
-    :type: object
-
-    Indicates to create paths under the venv's include directory.
-    :::
-
-    :::{field} DATA
-    :type: object
-
-    Indicates to create paths under the venv's data directory.
-    :::
-    """
-
-# buildifier: disable=name-conventions
-VenvSymlinkKind = struct(
-    TYPEDEF = _VenvSymlinkKind_typedef,
-    BIN = "BIN",
-    LIB = "LIB",
-    INCLUDE = "INCLUDE",
-    DATA = "DATA",
-)
-
-def _VenvSymlinkEntry_init(**kwargs):
-    kwargs.setdefault("link_to_file", None)
-    link_to_subpaths = kwargs.get("link_to_subpaths")
-    if link_to_subpaths == None:
-        kwargs["link_to_subpaths"] = depset()
-        return kwargs
-    _check_arg_type("link_to_subpaths", "depset", link_to_subpaths)
-    return kwargs
-
-# A provider is used for memory efficiency.
-# buildifier: disable=name-conventions
-VenvSymlinkEntry, _ = provider(
-    doc = """
-An entry in `PyInfo.venv_symlinks`
-""",
-    init = _VenvSymlinkEntry_init,
-    fields = {
-        "files": """
-:type: depset[File]
-
-Files backing this entry in runfiles. Entries may be regular `File` objects or
-directory artifacts (`File.is_directory`).
-
-A directory artifact's contents aren't known at analysis time, so conflict
-merging can't look inside one. To make an entry backed by a directory artifact
-mergeable, list the files under `link_to_path` in {obj}`link_to_subpaths`;
-conflict merging then uses those paths instead of `files`, and `files` only
-supplies runfiles. If {obj}`link_to_subpaths` is empty, the entry is linked as
-a single unit (`venv_path` to `link_to_path`) and can't be merged: analysis
-fails if another entry's files have to be created under its `venv_path`.
-
-Conflict merging occurs when multiple targets have overlapping `venv_path`
-paths, e.g. if one adds files to `venv_path=a/` and another adds files to
-`venv_path=a/b/`.
-""",
-        "kind": """
-:type: str
-
-One of the {obj}`VenvSymlinkKind` values. It represents which directory within
-the venv to create the path under.
-""",
-        "link_to_file": """
-:type: File | None
-
-A file that `venv_path` should point to. The file to link to should also be in
-`files`.
-
-:::{versionadded} 1.7.0
-:::
-""",
-        "link_to_path": """
-:type: str | None
-
-A runfiles-root relative path that `venv_path` will symlink to (if
-`link_to_file` is `None`). If `None`, it means to not create it in the venv.
-""",
-        "link_to_subpaths": """
-:type: depset[str]
-
-:::{include} /_includes/experimental_api.md
-:::
-
-Relative paths of the files under `link_to_path`, for entries whose `files`
-are directory artifacts (`File.is_directory`) and whose `link_to_path` is a
-directory. Optional. When non-empty, it must list every file under
-`link_to_path`, and conflict merging uses these paths instead of `files`
-(`files` then only supplies runfiles). When empty, the entry is linked as a
-single unit and can't be merged with entries under its `venv_path`.
-
-This is for entries whose target isn't a single `File`, so it's mutually
-exclusive with `link_to_file`: `link_to_file` is only used when an entry
-doesn't conflict, whereas `link_to_subpaths` is only used during conflict
-merging.
-
-:::{versionadded} VERSION_NEXT_FEATURE
-:::
-""",
-        "package": """
-:type: str | None
-
-Represents the PyPI package name that the code originates from. It is normalized according to the
-PEP440 with all `-` replaced with `_`, i.e. the same as the package name in the hub repository that
-it would come from.
-""",
-        "venv_path": """
-:type: str
-
-A path relative to the `kind` directory within the venv.
-""",
-        "version": """
-:type: str | None
-
-Represents the PyPI package version that the code originates from. It is the
-version as it is spelled in the name of the `.dist-info` directory, which the
-installers normalize according to the PEP440 standard.
-
-:::{versionchanged} VERSION_NEXT_PATCH
-The version is no longer normalized by `rules_python`.
-:::
-""",
-    },
-)
-
-def _VenvSymlinkEntryBuilder_typedef():
-    """Builder for VenvSymlinkEntry.
-
-    To create an instance, use {obj}`PyInfoBuilder.add_venv_symlink()`.
-
-    :::{field} files
-    :type: DepsetBuilder[File]
-    :::
-
-    ::::{field} link_to_subpaths
-    :type: DepsetBuilder[str]
-
-    :::{versionadded} VERSION_NEXT_FEATURE
-    :::
-    ::::
-
-    :::{versionadded} 2.2.0
-    :::
-    """
-
-def _VenvSymlinkEntryBuilder():
-    # buildifier: disable=uninitialized
-    self = struct(
-        _state = {
-            "kind": None,
-            "link_to_file": None,
-            "link_to_path": None,
-            "package": None,
-            "venv_path": None,
-            "version": None,
-        },
-        files = builders.DepsetBuilder(),
-        link_to_subpaths = builders.DepsetBuilder(),
-        get_kind = lambda: _VenvSymlinkEntryBuilder_get_kind(self),
-        set_kind = lambda k: _VenvSymlinkEntryBuilder_set_kind(self, k),
-        get_link_to_file = lambda: _VenvSymlinkEntryBuilder_get_link_to_file(self),
-        set_link_to_file = lambda f: _VenvSymlinkEntryBuilder_set_link_to_file(self, f),
-        get_link_to_path = lambda: _VenvSymlinkEntryBuilder_get_link_to_path(self),
-        set_link_to_path = lambda p: _VenvSymlinkEntryBuilder_set_link_to_path(self, p),
-        get_package = lambda: _VenvSymlinkEntryBuilder_get_package(self),
-        set_package = lambda p: _VenvSymlinkEntryBuilder_set_package(self, p),
-        get_venv_path = lambda: _VenvSymlinkEntryBuilder_get_venv_path(self),
-        set_venv_path = lambda p: _VenvSymlinkEntryBuilder_set_venv_path(self, p),
-        get_version = lambda: _VenvSymlinkEntryBuilder_get_version(self),
-        set_version = lambda v: _VenvSymlinkEntryBuilder_set_version(self, v),
-        build = lambda: _VenvSymlinkEntryBuilder_build(self),
-    )
-    return self
-
-def _VenvSymlinkEntryBuilder_get_kind(self):
-    """Get the kind of the symlink.
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`string` One of the {obj}`VenvSymlinkKind` values.
-    """
-    return self._state["kind"]
-
-def _VenvSymlinkEntryBuilder_get_link_to_file(self):
-    """Get the file that the symlink points to.
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`File | None`
-    """
-    return self._state["link_to_file"]
-
-def _VenvSymlinkEntryBuilder_get_link_to_path(self):
-    """Get the runfiles-root relative path that the symlink points to.
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`string | None`
-    """
-    return self._state["link_to_path"]
-
-def _VenvSymlinkEntryBuilder_get_package(self):
-    """Get the PyPI package name that the code originates from.
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`string | None`
-    """
-    return self._state["package"]
-
-def _VenvSymlinkEntryBuilder_get_venv_path(self):
-    """Get the path relative to the kind directory within the venv.
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`string`
-    """
-    return self._state["venv_path"]
-
-def _VenvSymlinkEntryBuilder_get_version(self):
-    """Get the PyPI package version that the code originates from.
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`string | None`
-    """
-    return self._state["version"]
-
-def _VenvSymlinkEntryBuilder_set_kind(self, kind):
-    """Set the kind of the symlink.
-
-    Args:
-        self: implicitly added.
-        kind: {type}`string` One of the {obj}`VenvSymlinkKind` values.
-
-    Returns:
-        {type}`VenvSymlinkEntryBuilder` self.
-    """
-    _check_arg_type("kind", "string", kind)
-    self._state["kind"] = kind
-    return self
-
-def _VenvSymlinkEntryBuilder_set_link_to_file(self, link_to_file):
-    """Set the file that the symlink points to.
-
-    Args:
-        self: implicitly added.
-        link_to_file: {type}`File | None`
-
-    Returns:
-        {type}`VenvSymlinkEntryBuilder` self.
-    """
-    if link_to_file != None:
-        _check_arg_type("link_to_file", "File", link_to_file)
-    self._state["link_to_file"] = link_to_file
-    return self
-
-def _VenvSymlinkEntryBuilder_set_link_to_path(self, link_to_path):
-    """Set the runfiles-root relative path that the symlink points to.
-
-    Args:
-        self: implicitly added.
-        link_to_path: {type}`string | None`
-
-    Returns:
-        {type}`VenvSymlinkEntryBuilder` self.
-    """
-    if link_to_path != None:
-        _check_arg_type("link_to_path", "string", link_to_path)
-    self._state["link_to_path"] = link_to_path
-    return self
-
-def _VenvSymlinkEntryBuilder_set_package(self, package):
-    """Set the PyPI package name that the code originates from.
-
-    Args:
-        self: implicitly added.
-        package: {type}`string | None`
-
-    Returns:
-        {type}`VenvSymlinkEntryBuilder` self.
-    """
-    if package != None:
-        _check_arg_type("package", "string", package)
-    self._state["package"] = package
-    return self
-
-def _VenvSymlinkEntryBuilder_set_venv_path(self, venv_path):
-    """Set the path relative to the kind directory within the venv.
-
-    Args:
-        self: implicitly added.
-        venv_path: {type}`string`
-
-    Returns:
-        {type}`VenvSymlinkEntryBuilder` self.
-    """
-    _check_arg_type("venv_path", "string", venv_path)
-    self._state["venv_path"] = venv_path
-    return self
-
-def _VenvSymlinkEntryBuilder_set_version(self, version):
-    """Set the PyPI package version that the code originates from.
-
-    Args:
-        self: implicitly added.
-        version: {type}`string | None`
-
-    Returns:
-        {type}`VenvSymlinkEntryBuilder` self.
-    """
-    if version != None:
-        _check_arg_type("version", "string", version)
-    self._state["version"] = version
-    return self
-
-def _VenvSymlinkEntryBuilder_build(self):
-    """Builds into a {obj}`VenvSymlinkEntry` object.
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`VenvSymlinkEntry`
-    """
-    if not self._state["venv_path"]:
-        fail("venv_path must be set")
-    return VenvSymlinkEntry(
-        files = self.files.build(),
-        kind = self._state["kind"],
-        link_to_file = self._state["link_to_file"],
-        link_to_path = self._state["link_to_path"],
-        link_to_subpaths = self.link_to_subpaths.build(),
-        package = self._state["package"],
-        venv_path = self._state["venv_path"],
-        version = self._state["version"],
-    )
-
-# buildifier: disable=name-conventions
-VenvSymlinkEntryBuilder = struct(
-    TYPEDEF = _VenvSymlinkEntryBuilder_typedef,
-    build = _VenvSymlinkEntryBuilder_build,
-    get_kind = _VenvSymlinkEntryBuilder_get_kind,
-    set_kind = _VenvSymlinkEntryBuilder_set_kind,
-    get_link_to_file = _VenvSymlinkEntryBuilder_get_link_to_file,
-    set_link_to_file = _VenvSymlinkEntryBuilder_set_link_to_file,
-    get_link_to_path = _VenvSymlinkEntryBuilder_get_link_to_path,
-    set_link_to_path = _VenvSymlinkEntryBuilder_set_link_to_path,
-    get_package = _VenvSymlinkEntryBuilder_get_package,
-    set_package = _VenvSymlinkEntryBuilder_set_package,
-    get_venv_path = _VenvSymlinkEntryBuilder_get_venv_path,
-    set_venv_path = _VenvSymlinkEntryBuilder_set_venv_path,
-    get_version = _VenvSymlinkEntryBuilder_get_version,
-    set_version = _VenvSymlinkEntryBuilder_set_version,
-)
-
 def _check_arg_type(name, required_type, value):
     """Check that a value is of an expected type."""
     value_type = type(value)
@@ -422,8 +38,7 @@ def _PyInfo_init(
         transitive_original_sources = depset(),
         direct_pyi_files = depset(),
         transitive_pyi_files = depset(),
-        type_checking_info = None,
-        venv_symlinks = depset()):
+        type_checking_info = None):
     _check_arg_type("transitive_sources", "depset", transitive_sources)
 
     # Verify it's postorder compatible, but retain is original ordering.
@@ -452,7 +67,6 @@ def _PyInfo_init(
         "transitive_sources": transitive_sources,
         "type_checking_info": type_checking_info,
         "uses_shared_libraries": uses_shared_libraries,
-        "venv_symlinks": venv_symlinks,
     }
 
 PyInfo, _unused_raw_py_info_ctor = provider(
@@ -581,15 +195,6 @@ as a `.so` file).
 
 This field is currently unused in Bazel and may go away in the future.
 """,
-        "venv_symlinks": """
-:type: depset[VenvSymlinkEntry]
-
-:::{include} /_includes/experimental_api.md
-:::
-
-:::{versionadded} 1.5.0
-:::
-""",
     },
 )
 
@@ -634,10 +239,6 @@ def _PyInfoBuilder_typedef():
     ::::{versionadded} 2.5.0
     ::::
     :::
-
-    :::{field} venv_symlinks
-    :type: DepsetBuilder[tuple[str | None, str]]
-    :::
     """
 
 def _new_raw_py_info_builder(type_checking_info = None):
@@ -646,8 +247,6 @@ def _new_raw_py_info_builder(type_checking_info = None):
         _has_py2_only_sources = [False],
         _has_py3_only_sources = [False],
         _uses_shared_libraries = [False],
-        _venv_symlink_builders = [],
-        add_venv_symlink = lambda *a, **k: _PyInfoBuilder_add_venv_symlink(self, *a, **k),
         build = lambda *a, **k: _PyInfoBuilder_build(self, *a, **k),
         build_builtin_py_info = lambda *a, **k: _PyInfoBuilder_build_builtin_py_info(self, *a, **k),
         direct_original_sources = builders.DepsetBuilder(),
@@ -671,7 +270,6 @@ def _new_raw_py_info_builder(type_checking_info = None):
         transitive_pyi_files = builders.DepsetBuilder(),
         transitive_sources = builders.DepsetBuilder(),
         type_checking_info = type_checking_info,
-        venv_symlinks = builders.DepsetBuilder(),
     )
     return self
 
@@ -683,22 +281,6 @@ def _PyInfoBuilder_new():
     """
     type_checking_info = _new_raw_py_info_builder(None)
     return _new_raw_py_info_builder(type_checking_info)
-
-def _PyInfoBuilder_add_venv_symlink(self):
-    """Create and return a new VenvSymlinkEntryBuilder.
-
-    :::{versionadded} 2.2.0
-    :::
-
-    Args:
-        self: implicitly added.
-
-    Returns:
-        {type}`VenvSymlinkEntryBuilder`
-    """
-    entry_builder = _VenvSymlinkEntryBuilder()
-    self._venv_symlink_builders.append(entry_builder)
-    return entry_builder
 
 def _PyInfoBuilder_get_has_py3_only_sources(self):
     """Get the `has_py3_only_sources` value.
@@ -847,7 +429,6 @@ def _merge_py_info_fields(self, transitive, *, direct = []):
         if hasattr(info, "transitive_original_sources"):
             self.transitive_original_sources.add(info.transitive_original_sources)
             self.transitive_pyi_files.add(info.transitive_pyi_files)
-            self.venv_symlinks.add(info.venv_symlinks)
 
 def _PyInfoBuilder_merge_all(self, transitive, *, direct = []):
     """Merge other PyInfos into this PyInfo.
@@ -960,11 +541,6 @@ def _PyInfoBuilder_merge_targets(self, targets):
     return self
 
 def _build_py_info_fields(self, type_checking_info = None):
-    venv_symlinks = depset(
-        direct = [b.build() for b in self._venv_symlink_builders],
-        transitive = [self.venv_symlinks.build()],
-    )
-
     return _EffectivePyInfo(
         has_py2_only_sources = self._has_py2_only_sources[0],
         has_py3_only_sources = self._has_py3_only_sources[0],
@@ -976,7 +552,6 @@ def _build_py_info_fields(self, type_checking_info = None):
         transitive_original_sources = self.transitive_original_sources.build(),
         transitive_pyi_files = self.transitive_pyi_files.build(),
         type_checking_info = type_checking_info,
-        venv_symlinks = venv_symlinks,
     )
 
 def _PyInfoBuilder_build(self):
@@ -1017,7 +592,6 @@ def _PyInfoBuilder_build_builtin_py_info(self):
 PyInfoBuilder = struct(
     TYPEDEF = _PyInfoBuilder_typedef,
     new = _PyInfoBuilder_new,
-    add_venv_symlink = _PyInfoBuilder_add_venv_symlink,
     build = _PyInfoBuilder_build,
     build_builtin_py_info = _PyInfoBuilder_build_builtin_py_info,
     get_has_py2_only_sources = _PyInfoBuilder_get_has_py2_only_sources,

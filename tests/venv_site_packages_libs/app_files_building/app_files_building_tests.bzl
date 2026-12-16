@@ -4,8 +4,13 @@ load("@bazel_skylib//lib:types.bzl", "types")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
 load("@rules_testing//lib:util.bzl", rt_util = "util")
-load("//python:py_info.bzl", "PyInfo", "VenvSymlinkEntry", "VenvSymlinkKind")
 load("//python:py_library.bzl", "py_library")
+load(
+    "//python:py_venv_symlinks_info.bzl",
+    "PyVenvSymlinksInfo",
+    "VenvSymlinkEntry",
+    "VenvSymlinkKind",
+)
 load("//python/private:common_labels.bzl", "labels")  # buildifier: disable=bzl-visibility
 load("//python/private:py_info.bzl", "PyInfoBuilder")  # buildifier: disable=bzl-visibility
 load("//python/private:venv_runfiles.bzl", "build_link_map", "get_venv_symlinks")  # buildifier: disable=bzl-visibility
@@ -606,7 +611,7 @@ _tests.append(_test_optimized_grouping_pkgutil_whls)
 
 def _test_optimized_grouping_pkgutil_whls_impl(env, target):
     test_ctx = _ctx(workspace_name = env.ctx.workspace_name)
-    actual_raw_entries = target[PyInfo].venv_symlinks.to_list()
+    actual_raw_entries = target[PyVenvSymlinksInfo].venv_symlinks.to_list()
 
     actual = _venv_symlinks_from_entries(actual_raw_entries)
 
@@ -1075,7 +1080,7 @@ def _test_unmergeable_overlap_fails_impl(env, _):
     })
 
 def _tree_venv_lib_impl(ctx):
-    """Populates a directory artifact and returns tree-backed `PyInfo.venv_symlinks`."""
+    """Populates a directory artifact and returns tree-backed `PyVenvSymlinksInfo`."""
     out = ctx.actions.declare_directory(ctx.label.name + "_srcs")
     args = ctx.actions.args()
     args.add_all("--output-dir", [out], expand_directories = False)
@@ -1118,20 +1123,20 @@ def _tree_venv_lib_impl(ctx):
     )
     builder = PyInfoBuilder.new()
     builder.transitive_sources.add([out])
-    builder.venv_symlinks.add(entries)
     return [
         DefaultInfo(
             files = depset([out]),
             runfiles = ctx.runfiles(files = [out]),
         ),
         builder.build(),
+        PyVenvSymlinksInfo(venv_symlinks = depset(entries)),
     ]
 
 tree_venv_lib = rule(
     implementation = _tree_venv_lib_impl,
     doc = """
 Test-only rule that writes the given paths, contents, and files into a
-directory artifact (`TreeArtifact`) and returns a `PyInfo` whose
+directory artifact (`TreeArtifact`) and returns a `PyVenvSymlinksInfo` whose
 `venv_symlinks` are tree-backed via `get_venv_symlinks(tree_artifact = ...)`,
 standing in for a target that installs a package into a directory artifact at
 build time.
@@ -1216,7 +1221,7 @@ def _test_tree_artifact_rule_merging(name):
 _tests.append(_test_tree_artifact_rule_merging)
 
 def _test_tree_artifact_rule_merging_impl(env, target):
-    entries = target[PyInfo].venv_symlinks.to_list()
+    entries = target[PyVenvSymlinksInfo].venv_symlinks.to_list()
     all_dirs = []
     for e in entries:
         for f in e.files.to_list():

@@ -406,6 +406,12 @@ alias(
     deprecation = "Use //python:py_test instead",
 )
 
+bzl_library(
+    name = "py_venv_symlinks_info",
+    srcs = ["py_venv_symlinks_info.bzl"],
+    deps = ["//python/private:py_venv_symlinks_info"],
+)
+
 # keep
 bzl_library(
     name = "pytest_test",

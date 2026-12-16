@@ -35,18 +35,19 @@ def _validate_srcs(ctx):
             attr = "srcs",
         )
 
-def _collect_imports(ctx):
-    repo_dir = ctx.label.repo_name or ctx.workspace_name
-    prefix = "{}/{}".format(repo_dir, ctx.label.package) if ctx.label.package else repo_dir
+def _collect_imports(ctx, *, include_direct = True):
     direct = []
-    for raw in ctx.attr.imports:
-        expanded = ctx.expand_make_variables("imports", raw, {})
-        if expanded.startswith("/"):
-            continue
-        normalized = _normalize_path("{}/{}".format(prefix, expanded))
-        if normalized == ".." or normalized.startswith("../"):
-            fail("Path '{}' references a path above the execution root".format(raw))
-        direct.append(normalized)
+    if include_direct:
+        repo_dir = ctx.label.repo_name or ctx.workspace_name
+        prefix = "{}/{}".format(repo_dir, ctx.label.package) if ctx.label.package else repo_dir
+        for raw in ctx.attr.imports:
+            expanded = ctx.expand_make_variables("imports", raw, {})
+            if expanded.startswith("/"):
+                continue
+            normalized = _normalize_path("{}/{}".format(prefix, expanded))
+            if normalized == ".." or normalized.startswith("../"):
+                fail("Path '{}' references a path above the execution root".format(raw))
+            direct.append(normalized)
     return depset(
         direct = direct,
         transitive = [
@@ -62,8 +63,7 @@ def run_library_features(
         direct_sources,
         deps,
         kind = "library",
-        attrs = {},
-        imports = depset()):
+        attrs = {}):
     """Invokes every feature from the registered library-features toolchain.
 
     Args:
@@ -73,11 +73,11 @@ def run_library_features(
         kind: `"library"` or `"executable"`.
         attrs: dict of optional rule-specific attribute values exposed to
             features (neutral `py_library` passes `{}`).
-        imports: depset[str] of import paths collected for this target.
 
     Returns:
         Struct with `providers`, `default_outputs`, `runfiles_files`,
-        `output_groups`, `keep_sources`, and `omit_sources`.
+        `output_groups`, `keep_sources`, `omit_sources`, and
+        `omit_direct_imports`.
     """
     toolchain = ctx.toolchains[LIBRARY_FEATURES_TOOLCHAIN_TYPE]
     providers = []
@@ -85,6 +85,7 @@ def run_library_features(
     runfiles_files = []
     output_groups = {}
     omit_sources = {}
+    omit_direct_imports = False
 
     if toolchain != None:
         feature_ctx = struct(
@@ -94,9 +95,9 @@ def run_library_features(
             data = ctx.attr.data,
             deps = deps,
             direct_sources = direct_sources,
-            imports = imports,
             kind = kind,
             label = ctx.label,
+            raw_imports = list(ctx.attr.imports),
             srcs = ctx.attr.srcs,
             toolchain_type = LIBRARY_FEATURES_TOOLCHAIN_TYPE,
             workspace_name = ctx.workspace_name,
@@ -119,11 +120,13 @@ def run_library_features(
                 output_groups[group_name] = group_files
             for omitted in result.omit_sources:
                 omit_sources[omitted] = True
+            omit_direct_imports = omit_direct_imports or result.omit_direct_imports
 
     keep_sources = [f for f in direct_sources if f not in omit_sources]
     return struct(
         default_outputs = depset(transitive = default_outputs),
         keep_sources = keep_sources,
+        omit_direct_imports = omit_direct_imports,
         omit_sources = omit_sources,
         output_groups = output_groups,
         providers = providers,
@@ -133,13 +136,15 @@ def run_library_features(
 def _py_library_impl(ctx):
     _validate_srcs(ctx)
     direct_sources = [f for f in ctx.files.srcs if _is_direct_source(f)]
-    imports = _collect_imports(ctx)
     feature_result = run_library_features(
         ctx,
         direct_sources = direct_sources,
         deps = ctx.attr.deps,
         kind = "library",
-        imports = imports,
+    )
+    imports = _collect_imports(
+        ctx,
+        include_direct = not feature_result.omit_direct_imports,
     )
     required_py = [f for f in feature_result.keep_sources if f.extension == "py"]
     transitive_sources = depset(

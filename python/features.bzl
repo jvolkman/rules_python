@@ -66,14 +66,6 @@ def _features_typedef():
     :::
     ::::
 
-    ::::{field} py_info_venv_symlinks
-
-    True if the `PyInfo.venv_symlinks` field is available.
-
-    :::{versionadded} 1.5.0
-    :::
-    ::::
-
     ::::{field} uses_builtin_rules
     :type: bool
 
@@ -131,6 +123,7 @@ _TARGETS = {
     "//python:py_runtime_info": True,
     "//python:py_runtime_pair": True,
     "//python:py_test": True,
+    "//python:py_venv_symlinks_info": True,
     "//python:repositories": True,
     "//python:versions": True,
 }
@@ -143,6 +136,10 @@ _LOADABLE_SYMBOLS = {
     "//python:py_info.bzl": [
         # keep sorted
         "PyInfo",
+    ],
+    "//python:py_venv_symlinks_info.bzl": [
+        # keep sorted
+        "PyVenvSymlinksInfo",
         "VenvSymlinkEntry",
         "VenvSymlinkKind",
     ],
@@ -154,7 +151,6 @@ features = struct(
     headers_abi3 = True,
     loadable_symbols = _LOADABLE_SYMBOLS,
     precompile = True,
-    py_info_venv_symlinks = True,
     targets = _TARGETS,
     uses_builtin_rules = False,
     version = _VERSION_PRIVATE if "$Format" not in _VERSION_PRIVATE else "",

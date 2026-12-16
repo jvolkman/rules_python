@@ -10,8 +10,8 @@ load(
     "runfiles_root_path",
 )
 load(
-    ":py_info.bzl",
-    "PyInfo",
+    ":py_venv_symlinks_info.bzl",
+    "PyVenvSymlinksInfo",
     "VenvSymlinkEntry",
     "VenvSymlinkKind",
 )
@@ -51,9 +51,9 @@ def create_venv_app_files(ctx, deps, venv_dir_map):
     # maps venv-relative path to the runfiles path it should point to
     entries = depset(
         transitive = [
-            dep[PyInfo].venv_symlinks
+            dep[PyVenvSymlinksInfo].venv_symlinks
             for dep in deps
-            if PyInfo in dep
+            if PyVenvSymlinksInfo in dep
         ],
     ).to_list()
 

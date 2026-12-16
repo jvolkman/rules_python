@@ -68,7 +68,7 @@ load(":common_labels.bzl", "labels")
 load(":flags.bzl", "BootstrapImplFlag", "ValidateTestMainFlag", "VenvsUseDeclareSymlinkFlag", "read_possibly_native_flag")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_executable_info.bzl", "PyExecutableInfo")
-load(":py_info.bzl", "PyInfo", "VenvSymlinkKind")
+load(":py_info.bzl", "PyInfo")
 load(":py_internal.bzl", "py_internal")
 load(
     ":py_precompile_info.bzl",
@@ -76,6 +76,7 @@ load(
     "find_precompile_info",
     "precompile_runfiles_files",
 )
+load(":py_venv_symlinks_info.bzl", "VenvSymlinkKind")
 load(":reexports.bzl", "BuiltinPyInfo", "BuiltinPyRuntimeInfo")
 load(":rule_builders.bzl", "ruleb")
 load(":sentinel_impl.bzl", "SentinelInfo")

@@ -34,13 +34,17 @@ def _PyLibraryFeatureResult_init(
         default_outputs = depset(),
         runfiles_files = depset(),
         output_groups = {},
-        omit_sources = []):
+        omit_sources = [],
+        omit_direct_imports = False):
     if type(default_outputs) != "depset":
         fail("default_outputs must be a depset, got '{}'".format(type(default_outputs)))
     if type(runfiles_files) != "depset":
         fail("runfiles_files must be a depset, got '{}'".format(type(runfiles_files)))
+    if type(omit_direct_imports) != "bool":
+        fail("omit_direct_imports must be a bool, got '{}'".format(type(omit_direct_imports)))
     return {
         "default_outputs": default_outputs,
+        "omit_direct_imports": omit_direct_imports,
         "omit_sources": list(omit_sources),
         "output_groups": dict(output_groups),
         "providers": list(providers),
@@ -52,6 +56,10 @@ PyLibraryFeatureResult, _raw_py_library_feature_result = provider(
     doc = "Contributions returned by a PyLibraryFeatureInfo callback.",
     fields = {
         "default_outputs": "depset[File]: extra files for DefaultInfo.files.",
+        "omit_direct_imports": (
+            "bool: if True, omit this target's direct `imports` entries from " +
+            "PyInfo.imports while retaining transitive imports from `deps`."
+        ),
         "omit_sources": (
             "list[File]: direct source files to omit from DefaultInfo.files " +
             "and PyInfo.transitive_sources."
