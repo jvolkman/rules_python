@@ -5,7 +5,7 @@ Four standalone Bzlmod modules demonstrating the zero-dependency
 load-time feature reflection (`FEATURES` and `if_feature`) and
 `rules_python`'s unified two-field `PyInfo`.
 
-For a full tour of the branch, see [`WALKTHROUGH.md`](../../WALKTHROUGH.md).
+For a full tour of the branch, see [`py_interface/README.md`](../../py_interface/README.md).
 
 ## Modules
 
