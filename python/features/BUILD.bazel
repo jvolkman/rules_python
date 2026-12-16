@@ -1,0 +1,17 @@
+load("@py_interface//:features.bzl", "py_library_features")
+load("//python/private:precompile.bzl", "precompile_feature")
+
+package(default_visibility = ["//visibility:public"])
+
+precompile_feature(name = "precompile")
+
+py_library_features(
+    name = "defaults",
+    library_features = [":precompile"],
+)
+
+toolchain(
+    name = "default_library_features_toolchain",
+    toolchain = ":defaults",
+    toolchain_type = "@py_interface//:library_features_toolchain_type",
+)

@@ -14,6 +14,7 @@
 """Various things common to rule implementations."""
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
+load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_python_internal//:rules_python_config.bzl", "config")
@@ -251,6 +252,8 @@ def collect_imports(ctx, extra_deps = []):
     for dep in collect_deps(ctx, extra_deps):
         if PyInfo in dep:
             transitive.append(dep[PyInfo].imports)
+        elif CorePyInfo in dep:
+            transitive.append(dep[CorePyInfo].imports)
         if BuiltinPyInfo != None and BuiltinPyInfo in dep:
             transitive.append(dep[BuiltinPyInfo].imports)
     return depset(direct = get_imports(ctx), transitive = transitive)
@@ -283,28 +286,6 @@ def get_imports(ctx):
             ))
         result.append(import_path)
     return result
-
-def py_info_runfiles_files(info, pyc_collection_enabled):
-    """The files a binary puts into its runfiles for a dependency's PyInfo.
-
-    Args:
-        info: {type}`PyInfo | BuiltinPyInfo` of a dependency.
-        pyc_collection_enabled: {type}`bool` whether the binary includes
-            implicit pyc files instead of their sources.
-
-    Returns:
-        {type}`list[depset[File]]`
-    """
-    files = [info.transitive_sources]
-
-    # BuiltinPyInfo doesn't have the pyc fields
-    if hasattr(info, "transitive_pyc_files"):
-        files.append(info.transitive_pyc_files)
-        if pyc_collection_enabled:
-            files.append(info.transitive_implicit_pyc_files)
-        else:
-            files.append(info.transitive_implicit_pyc_source_files)
-    return files
 
 def collect_runfiles(ctx, files = depset()):
     """Collects the necessary files from the rule's context.
@@ -377,9 +358,6 @@ def create_py_info(
         *,
         original_sources,
         required_py_files,
-        required_pyc_files,
-        implicit_pyc_files,
-        implicit_pyc_source_files,
         imports,
         venv_symlinks = []):
     """Create PyInfo provider.
@@ -390,14 +368,6 @@ def create_py_info(
         required_py_files: `depset[File]`; the direct, `.py` sources for the
             target that **must** be included by downstream targets. This should
             only be Python source files. It should not include pyc files.
-        required_pyc_files: `depset[File]`; the direct `.pyc` files this target
-            produces.
-        implicit_pyc_files: `depset[File]` pyc files that are only used if pyc
-            collection is enabled.
-        implicit_pyc_source_files: `depset[File]` source files for implicit pyc
-            files that are used when the implicit pyc files are not.
-        implicit_pyc_files: {type}`depset[File]` Implicitly generated pyc files
-            that a binary can choose to include.
         imports: depset of strings; the import path values to propagate.
         venv_symlinks: {type}`list[VenvSymlinkEntry]` instances for
             symlinks to create in the consuming binary's venv.
@@ -410,21 +380,18 @@ def create_py_info(
     py_info = PyInfoBuilder.new()
     py_info.venv_symlinks.add(venv_symlinks)
     py_info.direct_original_sources.add(original_sources)
-    py_info.direct_pyc_files.add(required_pyc_files)
     py_info.direct_pyi_files.add(ctx.files.pyi_srcs)
     py_info.transitive_original_sources.add(original_sources)
-    py_info.transitive_pyc_files.add(required_pyc_files)
     py_info.transitive_pyi_files.add(ctx.files.pyi_srcs)
-    py_info.direct_implicit_pyc_files.add(implicit_pyc_files)
-    py_info.transitive_implicit_pyc_files.add(implicit_pyc_files)
-    py_info.transitive_implicit_pyc_source_files.add(implicit_pyc_source_files)
     py_info.imports.add(imports)
     py_info.merge_has_py2_only_sources(ctx.attr.srcs_version in ("PY2", "PY2ONLY"))
     py_info.merge_has_py3_only_sources(ctx.attr.srcs_version in ("PY3", "PY3ONLY"))
 
     for target in ctx.attr.deps:
         # PyInfo may not be present e.g. cc_library rules.
-        if PyInfo in target or (BuiltinPyInfo != None and BuiltinPyInfo in target):
+        if (PyInfo in target or
+            CorePyInfo in target or
+            (BuiltinPyInfo != None and BuiltinPyInfo in target)):
             py_info.merge(_get_py_info(target))
         else:
             # TODO(b/228692666): Remove this once non-PyInfo targets are no
@@ -440,7 +407,9 @@ def create_py_info(
     )
     for target in ctx.attr.pyi_deps:
         # PyInfo may not be present e.g. cc_library rules.
-        if PyInfo in target or (BuiltinPyInfo != None and BuiltinPyInfo in target):
+        if (PyInfo in target or
+            CorePyInfo in target or
+            (BuiltinPyInfo != None and BuiltinPyInfo in target)):
             target_py_info = _get_py_info(target)
             if propagate_pyi_deps:
                 py_info.merge(target_py_info)
@@ -471,7 +440,11 @@ def create_py_info(
     return py_info.build(), py_info.build_builtin_py_info()
 
 def _get_py_info(target):
-    return target[PyInfo] if PyInfo in target or BuiltinPyInfo == None else target[BuiltinPyInfo]
+    if PyInfo in target:
+        return target[PyInfo]
+    if BuiltinPyInfo != None and BuiltinPyInfo in target:
+        return target[BuiltinPyInfo]
+    return target[CorePyInfo]
 
 def create_instrumented_files_info(ctx):
     return _coverage_common.instrumented_files_info(
@@ -632,6 +605,7 @@ def actions_run(
         *,
         executable,
         toolchain = None,
+        exec_tools = None,
         **kwargs):
     """Runs a tool as an action, supporting py_interpreter_program targets.
 
@@ -648,7 +622,10 @@ def actions_run(
             the execution requirements.
         toolchain: The toolchain type to use. Must be None or
             `//python:exec_tools_toolchain_type` when `executable` provides
-            `PyInterpreterProgramInfo`.
+            `PyInterpreterProgramInfo` and `exec_tools` is None.
+        exec_tools: Optional `PyExecToolsInfo` supplied by a library feature so
+            the calling rule does not need to declare
+            `//python:exec_tools_toolchain_type`.
         **kwargs: Additional arguments to pass to `ctx.actions.run()`.
             `mnemonic` and `progress_message` are required.
     """
@@ -673,16 +650,20 @@ def actions_run(
     action_inputs = builders.DepsetBuilder()
     action_inputs.add(kwargs.pop("inputs", None) or [])
     if PyInterpreterProgramInfo in executable:
-        if toolchain and toolchain != EXEC_TOOLS_TOOLCHAIN_TYPE:
-            fail(("Action {}: tool {} provides PyInterpreterProgramInfo, which " +
-                  "requires the `toolchain` arg be " +
-                  "None or {}, got: {}").format(
-                mnemonic,
-                executable,
-                EXEC_TOOLS_TOOLCHAIN_TYPE,
-                toolchain,
-            ))
-        exec_runtime = ctx.toolchains[EXEC_TOOLS_TOOLCHAIN_TYPE].exec_tools.exec_runtime
+        if exec_tools != None:
+            exec_runtime = exec_tools.exec_runtime
+        else:
+            if toolchain and toolchain != EXEC_TOOLS_TOOLCHAIN_TYPE:
+                fail(("Action {}: tool {} provides PyInterpreterProgramInfo, which " +
+                      "requires the `toolchain` arg be " +
+                      "None or {}, got: {}").format(
+                    mnemonic,
+                    executable,
+                    EXEC_TOOLS_TOOLCHAIN_TYPE,
+                    toolchain,
+                ))
+            exec_runtime = ctx.toolchains[EXEC_TOOLS_TOOLCHAIN_TYPE].exec_tools.exec_runtime
+            toolchain = EXEC_TOOLS_TOOLCHAIN_TYPE
         if exec_runtime.interpreter:
             action_exe = exec_runtime.interpreter
             action_inputs.add(exec_runtime.files)
@@ -705,7 +686,6 @@ def actions_run(
         action_env.update(program_info.env)
 
         tools.append(default_info.files_to_run)
-        toolchain = EXEC_TOOLS_TOOLCHAIN_TYPE
     else:
         action_exe = executable[DefaultInfo].files_to_run
 

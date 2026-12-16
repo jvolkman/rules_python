@@ -309,6 +309,7 @@ bzl_library(
         ":enum",
         ":flags",
         ":py_info",
+        ":py_interface",
         ":reexports",
         ":rule_builders",
         "@bazel_skylib//lib:dicts",
@@ -367,6 +368,7 @@ bzl_library(
         ":flags",
         ":py_cc_link_params_info",
         ":py_info",
+        ":py_interface",
         ":py_internal",
         ":py_interpreter_program",
         ":reexports",
@@ -510,8 +512,11 @@ bzl_library(
     deps = [
         ":attributes",
         ":common",
+        ":common_labels",
         ":flags",
+        ":py_interface",
         ":py_interpreter_program",
+        ":py_precompile_info",
         ":toolchain_types",
         "@bazel_skylib//rules:common_settings",
     ],
@@ -597,11 +602,12 @@ bzl_library(
         ":common",
         ":common_labels",
         ":flags",
-        ":precompile",
         ":py_cc_link_params_info",
         ":py_executable_info",
         ":py_info",
+        ":py_interface",
         ":py_internal",
+        ":py_precompile_info",
         ":reexports",
         ":rule_builders",
         ":sentinel_impl",
@@ -662,16 +668,14 @@ bzl_library(
         ":common_labels",
         ":flags",
         ":normalize_name",
-        ":precompile",
         ":py_cc_link_params_info",
         ":py_info",
+        ":py_interface",
         ":reexports",
         ":rule_builders",
-        ":toolchain_types",
         ":venv_runfiles",
         "@bazel_skylib//lib:dicts",
         "@bazel_skylib//lib:paths",
-        "@bazel_skylib//rules:common_settings",
     ],
 )
 
@@ -693,7 +697,13 @@ bzl_library(
     deps = [
         ":builders",
         ":py_info",
+        ":py_precompile_info",
     ],
+)
+
+bzl_library(
+    name = "py_precompile_info",
+    srcs = ["py_precompile_info.bzl"],
 )
 
 bzl_library(

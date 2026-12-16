@@ -20,11 +20,11 @@ load("@rules_testing//lib:test_suite.bzl", "test_suite")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", rt_util = "util")
 load("//python:py_binary.bzl", "py_binary")
-load("//python:py_info.bzl", "PyInfo")
 load("//python:py_library.bzl", "py_library")
+load("//python:py_precompile_info.bzl", "PyPrecompileInfo")
 load("//python:py_test.bzl", "py_test")
 load("//python/private:common_labels.bzl", "labels")  # buildifier: disable=bzl-visibility
-load("//tests/support:py_info_subject.bzl", "py_info_subject")
+load("//tests/support:py_info_subject.bzl", "py_precompile_info_subject")
 load(
     "//tests/support:support.bzl",
     "CC_TOOLCHAIN",
@@ -88,11 +88,11 @@ def _test_executable_precompile_attr_enabled_impl(env, target):
         matching.file_path_matches("__pycache__/main.fakepy-45.pyc"),
         matching.file_path_matches("/main.py"),
     ])
-    py_info = target.provider(PyInfo, factory = py_info_subject)
-    py_info.direct_pyc_files().contains_exactly([
+    pyc_info = target.provider(PyPrecompileInfo, factory = py_precompile_info_subject)
+    pyc_info.direct_pyc_files().contains_exactly([
         "{package}/__pycache__/main.fakepy-45.pyc",
     ])
-    py_info.transitive_pyc_files().contains_exactly([
+    pyc_info.transitive_pyc_files().contains_exactly([
         "{package}/__pycache__/main.fakepy-45.pyc",
         "{package}/__pycache__/lib1.fakepy-45.pyc",
         "{package}/__pycache__/lib2.fakepy-45.pyc",
@@ -129,11 +129,11 @@ def _test_precompile_enabled_py_library_common_impl(env, target):
         matching.file_path_matches("__pycache__/lib.fakepy-45.pyc"),
         matching.file_path_matches("/lib.py"),
     ])
-    py_info = target.provider(PyInfo, factory = py_info_subject)
-    py_info.direct_pyc_files().contains_exactly([
+    pyc_info = target.provider(PyPrecompileInfo, factory = py_precompile_info_subject)
+    pyc_info.direct_pyc_files().contains_exactly([
         "{package}/__pycache__/lib.fakepy-45.pyc",
     ])
-    py_info.transitive_pyc_files().contains_exactly([
+    pyc_info.transitive_pyc_files().contains_exactly([
         "{package}/__pycache__/lib.fakepy-45.pyc",
     ])
 
@@ -153,9 +153,12 @@ def _test_precompile_flag_enabled_py_library_implicit_pyc(name):
     )
 
 def _test_precompile_flag_enabled_py_library_implicit_pyc_impl(env, target):
-    py_info = env.expect.that_target(target).provider(PyInfo, factory = py_info_subject)
-    py_info.direct_pyc_files().contains_exactly([])
-    py_info.direct_implicit_pyc_files().contains_exactly([
+    pyc_info = env.expect.that_target(target).provider(
+        PyPrecompileInfo,
+        factory = py_precompile_info_subject,
+    )
+    pyc_info.direct_pyc_files().contains_exactly([])
+    pyc_info.direct_implicit_pyc_files().contains_exactly([
         "{package}/__pycache__/lib.fakepy-45.pyc",
     ])
 
@@ -594,11 +597,11 @@ def _test_directory_input_impl(env, target):
         matching.file_path_matches("/lib.py"),
         matching.file_path_matches("/" + env.ctx.label.name + "_dir.py"),
     ])
-    py_info = target.provider(PyInfo, factory = py_info_subject)
-    py_info.direct_pyc_files().contains_exactly([
+    pyc_info = target.provider(PyPrecompileInfo, factory = py_precompile_info_subject)
+    pyc_info.direct_pyc_files().contains_exactly([
         "{package}/__pycache__/lib.fakepy-45.pyc",
     ])
-    py_info.transitive_pyc_files().contains_exactly([
+    pyc_info.transitive_pyc_files().contains_exactly([
         "{package}/__pycache__/lib.fakepy-45.pyc",
     ])
 
@@ -657,11 +660,11 @@ def _test_pyc_source_input_impl(env, target):
         matching.file_path_matches("/lib.py"),
         matching.file_path_matches("/" + env.ctx.label.name + "_foo.pyc"),
     ])
-    py_info = target.provider(PyInfo, factory = py_info_subject)
-    py_info.direct_pyc_files().contains_exactly([
+    pyc_info = target.provider(PyPrecompileInfo, factory = py_precompile_info_subject)
+    pyc_info.direct_pyc_files().contains_exactly([
         "{package}/__pycache__/lib.fakepy-45.pyc",
     ])
-    py_info.transitive_pyc_files().contains_exactly([
+    pyc_info.transitive_pyc_files().contains_exactly([
         "{package}/__pycache__/lib.fakepy-45.pyc",
     ])
 

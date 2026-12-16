@@ -15,14 +15,18 @@
 
 load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//lib:paths.bzl", "paths")
-load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
+load(
+    "@py_interface//:py_library.bzl",
+    "LIBRARY_FEATURES_TOOLCHAIN_TYPE",
+    "run_library_features",
+)
 load(":attr_builders.bzl", "attrb")
 load(
     ":attributes.bzl",
     "COMMON_ATTRS",
     "IMPORTS_ATTRS",
     "PY_SRCS_ATTRS",
-    "PrecompileAttr",
     "REQUIRED_EXEC_GROUP_BUILDERS",
 )
 load(":builders.bzl", "builders")
@@ -38,18 +42,12 @@ load(
     "filter_to_py_srcs",
 )
 load(":common_labels.bzl", "labels")
-load(":flags.bzl", "AddSrcsToRunfilesFlag", "PrecompileFlag", "VenvsSitePackages")
+load(":flags.bzl", "AddSrcsToRunfilesFlag", "VenvsSitePackages")
 load(":normalize_name.bzl", "normalize_name")
-load(":precompile.bzl", "maybe_precompile")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_info.bzl", "PyInfo")
 load(":reexports.bzl", "BuiltinPyInfo")
 load(":rule_builders.bzl", "ruleb")
-load(
-    ":toolchain_types.bzl",
-    "EXEC_TOOLS_TOOLCHAIN_TYPE",
-    TOOLCHAIN_TYPE = "TARGET_TOOLCHAIN_TYPE",
-)
 load(":venv_runfiles.bzl", "get_venv_symlinks")
 
 LIBRARY_ATTRS = dicts.add(
@@ -124,6 +122,7 @@ def _validate_srcs(ctx):
         files = target[DefaultInfo].files.to_list()
         if not files and (
             PyInfo in target or
+            CorePyInfo in target or
             (BuiltinPyInfo != None and BuiltinPyInfo in target)
         ):
             continue
@@ -151,46 +150,43 @@ def py_library_impl(ctx):
     """
     _validate_srcs(ctx)
     direct_sources = filter_to_direct_sources(ctx.files.srcs)
+    imports, venv_symlinks = _get_imports_and_venv_symlinks(ctx)
 
-    precompile_result = maybe_precompile(ctx, direct_sources)
+    feature_imports = builders.DepsetBuilder()
+    feature_imports.add(imports)
+    feature_result = run_library_features(
+        ctx,
+        attrs = {
+            "precompile": ctx.attr.precompile,
+            "precompile_invalidation_mode": ctx.attr.precompile_invalidation_mode,
+            "precompile_optimize_level": ctx.attr.precompile_optimize_level,
+            "precompile_source_retention": ctx.attr.precompile_source_retention,
+        },
+        deps = ctx.attr.deps,
+        direct_sources = direct_sources,
+        imports = feature_imports.build(),
+        kind = "library",
+    )
 
-    required_py_files = filter_to_py_srcs(precompile_result.keep_srcs)
-    required_pyc_files = []
-    implicit_pyc_files = []
-    implicit_pyc_source_files = filter_to_py_srcs(direct_sources)
-
-    precompile_attr = ctx.attr.precompile
-    precompile_flag = ctx.attr._precompile_flag[BuildSettingInfo].value
-    if (precompile_attr == PrecompileAttr.ENABLED or
-        precompile_flag == PrecompileFlag.FORCE_ENABLED):
-        required_pyc_files.extend(precompile_result.pyc_files)
-    else:
-        implicit_pyc_files.extend(precompile_result.pyc_files)
+    required_py_files = filter_to_py_srcs(feature_result.keep_sources)
 
     default_outputs = builders.DepsetBuilder()
-    default_outputs.add(precompile_result.keep_srcs)
-    default_outputs.add(required_pyc_files)
+    default_outputs.add(feature_result.keep_sources)
+    default_outputs.add(feature_result.default_outputs)
     default_outputs = default_outputs.build()
 
     runfiles = builders.RunfilesBuilder()
     if AddSrcsToRunfilesFlag.is_enabled(ctx):
         runfiles.add(required_py_files)
+    runfiles.add(feature_result.runfiles_files)
     runfiles.add(collect_runfiles(ctx))
     runfiles = runfiles.build(ctx)
-
-    imports = []
-    venv_symlinks = []
-
-    imports, venv_symlinks = _get_imports_and_venv_symlinks(ctx)
 
     cc_info = collect_cc_info(ctx)
     py_info, builtins_py_info = create_py_info(
         ctx,
         original_sources = direct_sources,
         required_py_files = required_py_files,
-        required_pyc_files = required_pyc_files,
-        implicit_pyc_files = implicit_pyc_files,
-        implicit_pyc_source_files = implicit_pyc_source_files,
         imports = imports,
         venv_symlinks = venv_symlinks,
     )
@@ -198,10 +194,17 @@ def py_library_impl(ctx):
     providers = [
         DefaultInfo(files = default_outputs, runfiles = runfiles),
         py_info,
+        CorePyInfo(
+            imports = py_info.imports,
+            transitive_sources = py_info.transitive_sources,
+        ),
         create_instrumented_files_info(ctx),
         PyCcLinkParamsInfo(cc_info = cc_info),
-        create_output_group_info(py_info.transitive_sources, extra_groups = {}),
-    ]
+        create_output_group_info(
+            py_info.transitive_sources,
+            extra_groups = feature_result.output_groups,
+        ),
+    ] + feature_result.providers
     if builtins_py_info:
         providers.append(builtins_py_info)
     return providers
@@ -324,9 +327,8 @@ def create_py_library_rule_builder():
         exec_groups = dict(REQUIRED_EXEC_GROUP_BUILDERS),
         attrs = LIBRARY_ATTRS,
         fragments = ["py"],
-        provides = [PyCcLinkParamsInfo, PyInfo] + _MaybeBuiltinPyInfo,
+        provides = [PyCcLinkParamsInfo, PyInfo, CorePyInfo] + _MaybeBuiltinPyInfo,
         toolchains = [
-            ruleb.ToolchainType(TOOLCHAIN_TYPE, mandatory = False),
-            ruleb.ToolchainType(EXEC_TOOLS_TOOLCHAIN_TYPE, mandatory = False),
+            ruleb.ToolchainType(LIBRARY_FEATURES_TOOLCHAIN_TYPE, mandatory = False),
         ],
     )

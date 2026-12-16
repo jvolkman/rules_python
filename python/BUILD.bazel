@@ -181,6 +181,7 @@ bzl_library(
         ":py_import",
         ":py_info",
         ":py_library",
+        ":py_precompile_info",
         ":py_runtime",
         ":py_runtime_info",
         ":py_runtime_pair",
@@ -348,6 +349,12 @@ alias(
     name = "py_library_bzl",
     actual = ":py_library",
     deprecation = "Use //python:py_library instead",
+)
+
+bzl_library(
+    name = "py_precompile_info",
+    srcs = ["py_precompile_info.bzl"],
+    deps = ["//python/private:py_precompile_info"],
 )
 
 bzl_library(

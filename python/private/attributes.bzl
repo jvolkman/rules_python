@@ -15,6 +15,7 @@
 
 load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load(":attr_builders.bzl", "attrb")
 load(":common_labels.bzl", "labels")
@@ -212,6 +213,7 @@ PY_SRCS_ATTRS = dicts.add(
         "deps": lambda: attrb.LabelList(
             providers = [
                 [PyInfo],
+                [CorePyInfo],
                 [CcInfo],
             ] + _MaybeBuiltinPyInfo,
             doc = """
@@ -315,6 +317,7 @@ configured using {obj}`--//python/config_settings:pyi_deps_to_runfiles`.
 """,
             providers = [
                 [PyInfo],
+                [CorePyInfo],
                 [CcInfo],
             ] + _MaybeBuiltinPyInfo,
         ),
@@ -359,14 +362,6 @@ Allowed `.pyc` and directory inputs in `srcs`.
         ),
         "srcs_version": lambda: attrb.String(
             doc = "Defunct, unused, does nothing.",
-        ),
-        "_precompile_flag": lambda: attrb.Label(
-            default = labels.PRECOMPILE,
-            providers = [BuildSettingInfo],
-        ),
-        "_precompile_source_retention_flag": lambda: attrb.Label(
-            default = labels.PRECOMPILE_SOURCE_RETENTION,
-            providers = [BuildSettingInfo],
         ),
         "_pyi_deps_to_runfiles_flag": lambda: attrb.Label(
             default = labels.PYI_DEPS_TO_RUNFILES,

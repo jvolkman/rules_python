@@ -17,6 +17,12 @@ load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//lib:structs.bzl", "structs")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
+load(
+    "@py_interface//:py_library.bzl",
+    "LIBRARY_FEATURES_TOOLCHAIN_TYPE",
+    "run_library_features",
+)
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_python_internal//:rules_python_config.bzl", rp_config = "config")
 load("//python/private/toolchains:shrubbery_toolchain.bzl", "get_shrubbery_tool")
@@ -28,7 +34,6 @@ load(
     "COVERAGE_ATTRS",
     "IMPORTS_ATTRS",
     "PY_SRCS_ATTRS",
-    "PrecompileAttr",
     "PycCollectionAttr",
     "REQUIRED_EXEC_GROUP_BUILDERS",
     "WINDOWS_CONSTRAINTS_ATTRS",
@@ -56,17 +61,21 @@ load(
     "is_bool",
     "is_windows_platform",
     "maybe_create_repo_mapping",
-    "py_info_runfiles_files",
     "relative_path",
     "runfiles_root_path",
 )
 load(":common_labels.bzl", "labels")
 load(":flags.bzl", "BootstrapImplFlag", "ValidateTestMainFlag", "VenvsUseDeclareSymlinkFlag", "read_possibly_native_flag")
-load(":precompile.bzl", "maybe_precompile")
 load(":py_cc_link_params_info.bzl", "PyCcLinkParamsInfo")
 load(":py_executable_info.bzl", "PyExecutableInfo")
 load(":py_info.bzl", "PyInfo", "VenvSymlinkKind")
 load(":py_internal.bzl", "py_internal")
+load(
+    ":py_precompile_info.bzl",
+    "PyPrecompileInfo",
+    "find_precompile_info",
+    "precompile_runfiles_files",
+)
 load(":reexports.bzl", "BuiltinPyInfo", "BuiltinPyRuntimeInfo")
 load(":rule_builders.bzl", "ruleb")
 load(":sentinel_impl.bzl", "SentinelInfo")
@@ -267,6 +276,10 @@ accepting arbitrary Python versions.
             # can't have executable=True because the backing target is an
             # empty target for other platforms.
             default = "//tools/launcher:launcher",
+        ),
+        "_precompile_flag": lambda: attrb.Label(
+            default = labels.PRECOMPILE,
+            providers = [BuildSettingInfo],
         ),
         "_python_version_flag": lambda: attrb.Label(
             default = labels.PYTHON_VERSION,
@@ -1357,31 +1370,36 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
     # the original source.
     main_py_source = main_py
     direct_sources = filter_to_direct_sources(ctx.files.srcs)
-    precompile_result = maybe_precompile(ctx, direct_sources)
-
-    required_py_files = filter_to_py_srcs(precompile_result.keep_srcs)
-    required_pyc_files = []
-    implicit_pyc_files = []
-    implicit_pyc_source_files = filter_to_py_srcs(direct_sources)
-
-    if ctx.attr.precompile == PrecompileAttr.ENABLED:
-        required_pyc_files.extend(precompile_result.pyc_files)
-    else:
-        implicit_pyc_files.extend(precompile_result.pyc_files)
+    feature_result = run_library_features(
+        ctx,
+        attrs = {
+            "precompile": ctx.attr.precompile,
+            "precompile_invalidation_mode": ctx.attr.precompile_invalidation_mode,
+            "precompile_optimize_level": ctx.attr.precompile_optimize_level,
+            "precompile_source_retention": ctx.attr.precompile_source_retention,
+        },
+        deps = ctx.attr.deps,
+        direct_sources = direct_sources,
+        kind = "executable",
+    )
+    own_precompile_info = find_precompile_info(feature_result.providers)
+    required_py_files = filter_to_py_srcs(feature_result.keep_sources)
+    direct_py_sources = filter_to_py_srcs(direct_sources)
 
     # Sourceless precompiled builds omit the main py file from outputs, so
     # main has to be pointed to the precompiled main instead.
     # NOTE: main_py is None when main_module is used
     if (main_py != None and
-        main_py not in precompile_result.keep_srcs and
+        own_precompile_info != None and
+        main_py in feature_result.omit_sources and
         PycCollectionAttr.is_pyc_collection_enabled(ctx)):
-        main_py = precompile_result.py_to_pyc_map[main_py]
+        main_py = own_precompile_info.direct_py_to_pyc[main_py]
 
     executable = _declare_executable_file(ctx)
     default_outputs = builders.DepsetBuilder()
     default_outputs.add(executable)
-    default_outputs.add(precompile_result.keep_srcs)
-    default_outputs.add(required_pyc_files)
+    default_outputs.add(feature_result.keep_sources)
+    default_outputs.add(feature_result.default_outputs)
 
     extra_deps = []
 
@@ -1411,9 +1429,9 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
         executable = executable,
         extra_deps = extra_deps,
         required_py_files = required_py_files,
-        required_pyc_files = required_pyc_files,
-        implicit_pyc_files = implicit_pyc_files,
-        implicit_pyc_source_files = implicit_pyc_source_files,
+        direct_py_sources = direct_py_sources,
+        own_precompile_info = own_precompile_info,
+        feature_runfiles_files = feature_result.runfiles_files,
         runtime_runfiles = runtime_details.runfiles,
         extra_common_runfiles = [
             cc_details.extra_runfiles,
@@ -1480,12 +1498,15 @@ def py_executable_base_impl(ctx, *, semantics, is_test, inherited_environment = 
         ctx = ctx,
         original_sources = direct_sources,
         required_py_files = required_py_files,
-        required_pyc_files = required_pyc_files,
-        implicit_pyc_files = implicit_pyc_files,
-        implicit_pyc_source_files = implicit_pyc_source_files,
         imports = imports,
     )
-    output_groups = dict(exec_result.output_groups)
+    providers.append(CorePyInfo(
+        imports = py_info.imports,
+        transitive_sources = py_info.transitive_sources,
+    ))
+    providers.extend(feature_result.providers)
+    output_groups = dict(feature_result.output_groups)
+    output_groups.update(exec_result.output_groups)
     if is_test:
         _maybe_add_test_main_validation(ctx, main_py_source, output_groups)
     _add_provider_output_group_info(providers, py_info, output_groups)
@@ -1686,9 +1707,9 @@ def _get_base_runfiles_for_binary(
         executable,
         extra_deps,
         required_py_files,
-        required_pyc_files,
-        implicit_pyc_files,
-        implicit_pyc_source_files,
+        direct_py_sources,
+        own_precompile_info,
+        feature_runfiles_files,
         runtime_runfiles,
         extra_common_runfiles):
     """Returns the set of runfiles necessary prior to executable creation.
@@ -1704,12 +1725,12 @@ def _get_base_runfiles_for_binary(
         required_py_files: `depset[File]` the direct, `.py` sources for the
             target that **must** be included by downstream targets. This should
             only be Python source files. It should not include pyc files.
-        required_pyc_files: `depset[File]` the direct `.pyc` files this target
-            produces.
-        implicit_pyc_files: `depset[File]` pyc files that are only used if pyc
-            collection is enabled.
-        implicit_pyc_source_files: `depset[File]` source files for implicit pyc
-            files that are used when the implicit pyc files are not.
+        direct_py_sources: `list[File]` direct `.py` source files (used when
+            implicit pyc collection is disabled).
+        own_precompile_info: `PyPrecompileInfo | None` returned by the
+            precompile library feature for this target.
+        feature_runfiles_files: `depset[File]` extra runfiles returned by
+            registered library features.
         runtime_runfiles: runfiles for the python runtime.
         extra_common_runfiles: List of runfiles; additional runfiles that
             will be added to the common runfiles.
@@ -1727,18 +1748,26 @@ def _get_base_runfiles_for_binary(
     """
     app_runfiles = builders.RunfilesBuilder()
     app_runfiles.files.add(required_py_files)
-    app_runfiles.files.add(required_pyc_files)
+    app_runfiles.files.add(feature_runfiles_files)
     pyc_collection_enabled = PycCollectionAttr.is_pyc_collection_enabled(ctx)
-    if pyc_collection_enabled:
-        app_runfiles.files.add(implicit_pyc_files)
-    else:
-        app_runfiles.files.add(implicit_pyc_source_files)
+    if own_precompile_info != None:
+        app_runfiles.files.add(own_precompile_info.direct_pyc_files)
+        if pyc_collection_enabled:
+            app_runfiles.files.add(own_precompile_info.direct_implicit_pyc_files)
+        else:
+            app_runfiles.files.add(direct_py_sources)
 
     for dep in (ctx.attr.deps + extra_deps):
-        if not (PyInfo in dep or (BuiltinPyInfo != None and BuiltinPyInfo in dep)):
-            continue
-        info = dep[PyInfo] if PyInfo in dep else dep[BuiltinPyInfo]
-        app_runfiles.files.add(py_info_runfiles_files(info, pyc_collection_enabled))
+        if PyInfo in dep:
+            app_runfiles.files.add(dep[PyInfo].transitive_sources)
+        elif BuiltinPyInfo != None and BuiltinPyInfo in dep:
+            app_runfiles.files.add(dep[BuiltinPyInfo].transitive_sources)
+        elif CorePyInfo in dep:
+            app_runfiles.files.add(dep[CorePyInfo].transitive_sources)
+        if PyPrecompileInfo in dep:
+            app_runfiles.files.add(
+                precompile_runfiles_files(dep[PyPrecompileInfo], pyc_collection_enabled),
+            )
 
     app_runfiles.runfiles.append(collect_runfiles(ctx))
     if extra_deps:
@@ -2283,9 +2312,6 @@ def _add_provider_py_info(
         ctx,
         original_sources,
         required_py_files,
-        required_pyc_files,
-        implicit_pyc_files,
-        implicit_pyc_source_files,
         imports):
     """Adds the PyInfo provider.
 
@@ -2297,12 +2323,6 @@ def _add_provider_py_info(
         required_py_files: `depset[File]` the direct, `.py` sources for the
             target that **must** be included by downstream targets. This should
             only be Python source files. It should not include pyc files.
-        required_pyc_files: `depset[File]` the direct `.pyc` files this target
-            produces.
-        implicit_pyc_files: `depset[File]` pyc files that are only used if pyc
-            collection is enabled.
-        implicit_pyc_source_files: `depset[File]` source files for implicit pyc
-            files that are used when the implicit pyc files are not.
         imports: depset of strings; the import paths to propagate
 
     Returns:
@@ -2312,9 +2332,6 @@ def _add_provider_py_info(
         ctx,
         original_sources = original_sources,
         required_py_files = required_py_files,
-        required_pyc_files = required_pyc_files,
-        implicit_pyc_files = implicit_pyc_files,
-        implicit_pyc_source_files = implicit_pyc_source_files,
         imports = imports,
     )
     providers.append(py_info)
@@ -2430,12 +2447,13 @@ def create_executable_rule_builder(implementation, **kwargs):
         attrs = EXECUTABLE_ATTRS | (COVERAGE_ATTRS if kwargs.get("test") else {}),
         exec_groups = dict(REQUIRED_EXEC_GROUP_BUILDERS),  # Mutable copy
         fragments = ["py", "bazel_py"],
-        provides = [PyExecutableInfo, PyInfo] + _MaybeBuiltinPyInfo,
+        provides = [PyExecutableInfo, PyInfo, CorePyInfo] + _MaybeBuiltinPyInfo,
         toolchains = [
             ruleb.ToolchainType(TOOLCHAIN_TYPE),
             ruleb.ToolchainType(EXEC_TOOLS_TOOLCHAIN_TYPE, mandatory = False),
             ruleb.ToolchainType(CC_TOOLCHAIN_TYPE, mandatory = False),
             ruleb.ToolchainType(SHRUBBERY_TOOLCHAIN_TYPE, mandatory = False),
+            ruleb.ToolchainType(LIBRARY_FEATURES_TOOLCHAIN_TYPE, mandatory = False),
         ] + ([ruleb.ToolchainType(LAUNCHER_MAKER_TOOLCHAIN_TYPE)] if rp_config.bazel_9_or_later else []),
         cfg = dict(
             implementation = _transition_executable_impl,

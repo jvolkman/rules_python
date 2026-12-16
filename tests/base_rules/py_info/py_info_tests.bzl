@@ -23,13 +23,10 @@ load("//tests/support:py_info_subject.bzl", "py_info_subject")
 
 def _provide_py_info_impl(ctx):
     kwargs = {
-        "direct_implicit_pyc_files": depset(ctx.files.direct_implicit_pyc_files),
         "direct_original_sources": depset(ctx.files.direct_original_sources),
-        "direct_pyc_files": depset(ctx.files.direct_pyc_files),
         "direct_pyi_files": depset(ctx.files.direct_pyi_files),
         "imports": depset(ctx.attr.imports),
         "transitive_original_sources": depset(ctx.files.transitive_original_sources),
-        "transitive_pyc_files": depset(ctx.files.transitive_pyc_files),
         "transitive_pyi_files": depset(ctx.files.transitive_pyi_files),
         "transitive_sources": depset(ctx.files.transitive_sources),
     }
@@ -59,15 +56,12 @@ def _provide_py_info_impl(ctx):
 provide_py_info = rule(
     implementation = _provide_py_info_impl,
     attrs = {
-        "direct_implicit_pyc_files": attr.label_list(allow_files = True),
         "direct_original_sources": attr.label_list(allow_files = True),
-        "direct_pyc_files": attr.label_list(allow_files = True),
         "direct_pyi_files": attr.label_list(allow_files = True),
         "has_py2_only_sources": attr.int(default = -1),
         "has_py3_only_sources": attr.int(default = -1),
         "imports": attr.string_list(),
         "transitive_original_sources": attr.label_list(allow_files = True),
-        "transitive_pyc_files": attr.label_list(allow_files = True),
         "transitive_pyi_files": attr.label_list(allow_files = True),
         "transitive_sources": attr.label_list(allow_files = True),
     },
@@ -79,7 +73,7 @@ def _test_py_info_create(name):
     rt_util.helper_target(
         native.filegroup,
         name = name + "_files",
-        srcs = ["trans.py", "direct.pyc", "trans.pyc"],
+        srcs = ["trans.py"],
     )
     analysis_test(
         name = name,
@@ -88,15 +82,13 @@ def _test_py_info_create(name):
     )
 
 def _test_py_info_create_impl(env, target):
-    trans_py, direct_pyc, trans_pyc = target[DefaultInfo].files.to_list()
+    (trans_py,) = target[DefaultInfo].files.to_list()
     actual = PyInfo(
         has_py2_only_sources = True,
         has_py3_only_sources = True,
         imports = depset(["import-path"]),
         transitive_sources = depset([trans_py]),
         uses_shared_libraries = True,
-        direct_pyc_files = depset([direct_pyc]),
-        transitive_pyc_files = depset([trans_pyc]),
     )
 
     subject = py_info_subject(actual, meta = env.expect.meta)
@@ -105,8 +97,6 @@ def _test_py_info_create_impl(env, target):
     subject.has_py3_only_sources().equals(True)
     subject.transitive_sources().contains_exactly(["tests/base_rules/py_info/trans.py"])
     subject.imports().contains_exactly(["import-path"])
-    subject.direct_pyc_files().contains_exactly(["tests/base_rules/py_info/direct.pyc"])
-    subject.transitive_pyc_files().contains_exactly(["tests/base_rules/py_info/trans.pyc"])
 
 _tests.append(_test_py_info_create)
 
@@ -116,13 +106,10 @@ def _test_py_info_builder(name):
         name = name + "_misc",
         srcs = [
             "trans.py",
-            "direct.pyc",
-            "trans.pyc",
             "original.py",
             "trans-original.py",
             "direct.pyi",
             "trans.pyi",
-            "direct-implicit.pyc",
         ],
     )
 
@@ -134,10 +121,7 @@ def _test_py_info_builder(name):
             provide_py_info,
             name = py_info_name,
             transitive_sources = ["py{}-trans.py".format(n)],
-            direct_pyc_files = ["py{}-direct.pyc".format(n)],
-            direct_implicit_pyc_files = ["py{}-direct-implicit.pyc".format(n)],
             imports = ["py{}import".format(n)],
-            transitive_pyc_files = ["py{}-trans.pyc".format(n)],
             direct_original_sources = ["py{}-original-direct.py".format(n)],
             transitive_original_sources = ["py{}-original-trans.py".format(n)],
             direct_pyi_files = ["py{}-direct.pyi".format(n)],
@@ -154,23 +138,17 @@ def _test_py_info_builder(name):
 def _test_py_info_builder_impl(env, targets):
     (
         trans,
-        direct_pyc,
-        trans_pyc,
         original_py,
         trans_original_py,
         direct_pyi,
         trans_pyi,
-        direct_implicit_pyc,
     ) = targets.misc[DefaultInfo].files.to_list()
     builder = PyInfoBuilder.new()
-    builder.direct_pyc_files.add(direct_pyc)
-    builder.direct_implicit_pyc_files.add(direct_implicit_pyc)
     builder.direct_original_sources.add(original_py)
     builder.direct_pyi_files.add(direct_pyi)
     builder.merge_has_py2_only_sources(True)
     builder.merge_has_py3_only_sources(True)
     builder.imports.add("import-path")
-    builder.transitive_pyc_files.add(trans_pyc)
     builder.transitive_pyi_files.add(trans_pyi)
     builder.transitive_original_sources.add(trans_original_py)
     builder.transitive_sources.add(trans)
@@ -217,26 +195,7 @@ def _test_py_info_builder_impl(env, targets):
         ])
 
         # Checks for non-Bazel builtin PyInfo
-        if hasattr(actual, "direct_pyc_files"):
-            subject.direct_pyc_files().contains_exactly([
-                "tests/base_rules/py_info/direct.pyc",
-                "tests/base_rules/py_info/py4-direct.pyc",
-                "tests/base_rules/py_info/py6-direct.pyc",
-            ])
-            subject.direct_implicit_pyc_files().contains_exactly([
-                "tests/base_rules/py_info/direct-implicit.pyc",
-                "tests/base_rules/py_info/py4-direct-implicit.pyc",
-                "tests/base_rules/py_info/py6-direct-implicit.pyc",
-            ])
-            subject.transitive_pyc_files().contains_exactly([
-                "tests/base_rules/py_info/trans.pyc",
-                "tests/base_rules/py_info/py1-trans.pyc",
-                "tests/base_rules/py_info/py2-trans.pyc",
-                "tests/base_rules/py_info/py3-trans.pyc",
-                "tests/base_rules/py_info/py4-trans.pyc",
-                "tests/base_rules/py_info/py5-trans.pyc",
-                "tests/base_rules/py_info/py6-trans.pyc",
-            ])
+        if hasattr(actual, "direct_original_sources"):
             subject.direct_original_sources().contains_exactly([
                 "tests/base_rules/py_info/original.py",
                 "tests/base_rules/py_info/py4-original-direct.py",
@@ -278,13 +237,6 @@ def _test_py_info_builder_impl(env, targets):
                 "py7import",
                 "py8import",
             ])
-            tc.direct_pyc_files().contains_exactly([
-                "tests/base_rules/py_info/py8-direct.pyc",
-            ])
-            tc.transitive_pyc_files().contains_exactly([
-                "tests/base_rules/py_info/py7-trans.pyc",
-                "tests/base_rules/py_info/py8-trans.pyc",
-            ])
             tc.direct_original_sources().contains_exactly([
                 "tests/base_rules/py_info/py8-original-direct.py",
             ])
@@ -324,7 +276,6 @@ def _test_py_info_builder_impl(env, targets):
     # Verify type_checking_info propagates transitively across merge()
     downstream = PyInfoBuilder.new().merge(built).build()
     downstream_tc = py_info_subject(downstream, meta = env.expect.meta).type_checking_info()
-    downstream_tc.direct_pyc_files().contains_exactly([])
     downstream_tc.direct_original_sources().contains_exactly([])
     downstream_tc.direct_pyi_files().contains_exactly([])
     downstream_tc.transitive_sources().contains_exactly([
@@ -342,9 +293,6 @@ def _test_py_info_builder_impl(env, targets):
         direct_downstream,
         meta = env.expect.meta,
     ).type_checking_info()
-    direct_downstream_tc.direct_pyc_files().contains_exactly([
-        "tests/base_rules/py_info/py8-direct.pyc",
-    ])
     direct_downstream_tc.direct_original_sources().contains_exactly([
         "tests/base_rules/py_info/py8-original-direct.py",
     ])

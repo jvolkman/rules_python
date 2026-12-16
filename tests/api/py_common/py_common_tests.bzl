@@ -40,11 +40,11 @@ def _test_merge_py_infos_impl(env, target):
     py_common = _py_common.get(env.ctx)
 
     py1 = py_common.PyInfoBuilder()
-    py1.direct_pyc_files.add(f1_pyc)
+    py1.direct_original_sources.add(f1_pyc)
     py1.transitive_sources.add(f1_py)
 
     py2 = py_common.PyInfoBuilder()
-    py1.direct_pyc_files.add(f2_pyc)
+    py1.direct_original_sources.add(f2_pyc)
     py2.transitive_sources.add(f2_py)
 
     actual = py_info_subject(
@@ -53,7 +53,7 @@ def _test_merge_py_infos_impl(env, target):
     )
 
     actual.transitive_sources().contains_exactly([f1_py.path, f2_py.path])
-    actual.direct_pyc_files().contains_exactly([f1_pyc.path, f2_pyc.path])
+    actual.direct_original_sources().contains_exactly([f1_pyc.path, f2_pyc.path])
 
 _tests.append(_test_merge_py_infos)
 

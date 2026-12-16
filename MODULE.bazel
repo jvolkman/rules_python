@@ -55,7 +55,10 @@ use_repo(
     "rules_python_tools",
 )
 
-register_toolchains("@rules_python_tools//toolchains:all")
+register_toolchains(
+    "//python/features:default_library_features_toolchain",
+    "@rules_python_tools//toolchains:all",
+)
 
 # We need to do another use_extension call to expose the "pythons_hub"
 # repo.

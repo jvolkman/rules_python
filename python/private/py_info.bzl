@@ -13,6 +13,7 @@
 # limitations under the License.
 """Implementation of PyInfo provider and PyInfo-specific utilities."""
 
+load("@py_interface//:py_info.bzl", CorePyInfo = "PyInfo")
 load(":builders.bzl", "builders")
 load(":reexports.bzl", "BuiltinPyInfo")
 
@@ -417,11 +418,6 @@ def _PyInfo_init(
         imports = depset(),
         has_py2_only_sources = False,
         has_py3_only_sources = False,
-        direct_pyc_files = depset(),
-        transitive_pyc_files = depset(),
-        direct_implicit_pyc_files = depset(),
-        transitive_implicit_pyc_files = depset(),
-        transitive_implicit_pyc_source_files = depset(),
         direct_original_sources = depset(),
         transitive_original_sources = depset(),
         direct_pyi_files = depset(),
@@ -437,12 +433,6 @@ def _PyInfo_init(
     _check_arg_type("imports", "depset", imports)
     _check_arg_type("has_py2_only_sources", "bool", has_py2_only_sources)
     _check_arg_type("has_py3_only_sources", "bool", has_py3_only_sources)
-    _check_arg_type("direct_pyc_files", "depset", direct_pyc_files)
-    _check_arg_type("transitive_pyc_files", "depset", transitive_pyc_files)
-
-    _check_arg_type("direct_implicit_pyc_files", "depset", direct_implicit_pyc_files)
-    _check_arg_type("transitive_implicit_pyc_files", "depset", transitive_pyc_files)
-    _check_arg_type("transitive_implicit_pyc_source_files", "depset", transitive_pyc_files)
 
     _check_arg_type("direct_original_sources", "depset", direct_original_sources)
     _check_arg_type("transitive_original_sources", "depset", transitive_original_sources)
@@ -452,17 +442,12 @@ def _PyInfo_init(
     if type_checking_info != None:
         _check_arg_type("type_checking_info", "struct", type_checking_info)
     return {
-        "direct_implicit_pyc_files": direct_implicit_pyc_files,
         "direct_original_sources": direct_original_sources,
-        "direct_pyc_files": direct_pyc_files,
         "direct_pyi_files": direct_pyi_files,
         "has_py2_only_sources": has_py2_only_sources,
         "has_py3_only_sources": has_py3_only_sources,
         "imports": imports,
-        "transitive_implicit_pyc_files": transitive_implicit_pyc_files,
-        "transitive_implicit_pyc_source_files": transitive_implicit_pyc_source_files,
         "transitive_original_sources": transitive_original_sources,
-        "transitive_pyc_files": transitive_pyc_files,
         "transitive_pyi_files": transitive_pyi_files,
         "transitive_sources": transitive_sources,
         "type_checking_info": type_checking_info,
@@ -478,15 +463,6 @@ the {obj}`PyCommonApi` utilities.
 """,
     init = _PyInfo_init,
     fields = {
-        "direct_implicit_pyc_files": """
-:type: depset[File]
-
-The automatically generated pyc files that are directly provided by the target.
-The direct counterpart of {obj}`transitive_implicit_pyc_files`.
-
-::::{versionadded} 2.5.0
-::::
-""",
         "direct_original_sources": """
 :type: depset[File]
 
@@ -498,16 +474,6 @@ precompiling), so they can analyze source code. The values are typically the
 
 ::::{versionadded} 1.1.0
 ::::
-""",
-        "direct_pyc_files": """
-:type: depset[File]
-
-Precompiled Python files that are considered directly provided
-by the target and **must be included**.
-
-These files usually come from, e.g., a library setting {attr}`precompile=enabled`
-to forcibly enable precompiling for itself. Downstream binaries are expected
-to always include these files, as the originating target expects them to exist.
 """,
         "direct_pyi_files": """
 :type: depset[File]
@@ -545,26 +511,6 @@ Python targets. These are accumulated from the transitive `deps`.
 The order of the depset is not guaranteed and may be changed in the future. It
 is recommended to use `default` order (the default).
 """,
-        "transitive_implicit_pyc_files": """
-:type: depset[File]
-
-Automatically generated pyc files that downstream binaries (or equivalent)
-can choose to include in their output. If not included, then
-{obj}`transitive_implicit_pyc_source_files` should be included instead.
-
-::::{versionadded} 0.37.0
-::::
-""",
-        "transitive_implicit_pyc_source_files": """
-:type: depset[File]
-
-Source `.py` files for {obj}`transitive_implicit_pyc_files` that downstream
-binaries (or equivalent) can choose to include in their output. If not included,
-then {obj}`transitive_implicit_pyc_files` should be included instead.
-
-::::{versionadded} 0.37.0
-::::
-""",
         "transitive_original_sources": """
 :type: depset[File]
 
@@ -579,15 +525,6 @@ This is superset of `direct_original_sources`.
 
 ::::{versionadded} 1.1.0
 ::::
-""",
-        "transitive_pyc_files": """
-:type: depset[File]
-
-The transitive set of precompiled files that must be included.
-
-These files usually come from, e.g., a library setting {attr}`precompile=enabled`
-to forcibly enable precompiling for itself. Downstream binaries are expected
-to always include these files, as the originating target expects them to exist.
 """,
         "transitive_pyi_files": """
 :type: depset[File]
@@ -664,15 +601,7 @@ def _PyInfoBuilder_typedef():
 
     To create an instance, use {obj}`py_common.get()` and call `PyInfoBuilder()`
 
-    :::{field} direct_implicit_pyc_files
-    :type: DepsetBuilder[File]
-    :::
-
     :::{field} direct_original_sources
-    :type: DepsetBuilder[File]
-    :::
-
-    :::{field} direct_pyc_files
     :type: DepsetBuilder[File]
     :::
 
@@ -684,19 +613,7 @@ def _PyInfoBuilder_typedef():
     :type: DepsetBuilder[str]
     :::
 
-    :::{field} transitive_implicit_pyc_files
-    :type: DepsetBuilder[File]
-    :::
-
-    :::{field} transitive_implicit_pyc_source_files
-    :type: DepsetBuilder[File]
-    :::
-
     :::{field} transitive_original_sources
-    :type: DepsetBuilder[File]
-    :::
-
-    :::{field} transitive_pyc_files
     :type: DepsetBuilder[File]
     :::
 
@@ -733,9 +650,7 @@ def _new_raw_py_info_builder(type_checking_info = None):
         add_venv_symlink = lambda *a, **k: _PyInfoBuilder_add_venv_symlink(self, *a, **k),
         build = lambda *a, **k: _PyInfoBuilder_build(self, *a, **k),
         build_builtin_py_info = lambda *a, **k: _PyInfoBuilder_build_builtin_py_info(self, *a, **k),
-        direct_implicit_pyc_files = builders.DepsetBuilder(),
         direct_original_sources = builders.DepsetBuilder(),
-        direct_pyc_files = builders.DepsetBuilder(),
         direct_pyi_files = builders.DepsetBuilder(),
         get_has_py2_only_sources = lambda *a, **k: _PyInfoBuilder_get_has_py2_only_sources(self, *a, **k),
         get_has_py3_only_sources = lambda *a, **k: _PyInfoBuilder_get_has_py3_only_sources(self, *a, **k),
@@ -752,10 +667,7 @@ def _new_raw_py_info_builder(type_checking_info = None):
         set_has_py2_only_sources = lambda *a, **k: _PyInfoBuilder_set_has_py2_only_sources(self, *a, **k),
         set_has_py3_only_sources = lambda *a, **k: _PyInfoBuilder_set_has_py3_only_sources(self, *a, **k),
         set_uses_shared_libraries = lambda *a, **k: _PyInfoBuilder_set_uses_shared_libraries(self, *a, **k),
-        transitive_implicit_pyc_files = builders.DepsetBuilder(),
-        transitive_implicit_pyc_source_files = builders.DepsetBuilder(),
         transitive_original_sources = builders.DepsetBuilder(),
-        transitive_pyc_files = builders.DepsetBuilder(),
         transitive_pyi_files = builders.DepsetBuilder(),
         transitive_sources = builders.DepsetBuilder(),
         type_checking_info = type_checking_info,
@@ -919,26 +831,21 @@ def _PyInfoBuilder_merge(self, *infos, direct = []):
 
 def _merge_py_info_fields(self, transitive, *, direct = []):
     for info in direct:
-        # BuiltinPyInfo doesn't have this field
-        if hasattr(info, "direct_pyc_files"):
+        # BuiltinPyInfo and @py_interface PyInfo omit these fields.
+        if hasattr(info, "direct_original_sources"):
             self.direct_original_sources.add(info.direct_original_sources)
-            self.direct_implicit_pyc_files.add(info.direct_implicit_pyc_files)
-            self.direct_pyc_files.add(info.direct_pyc_files)
             self.direct_pyi_files.add(info.direct_pyi_files)
 
     for info in direct + transitive:
         self.imports.add(info.imports)
-        self.merge_has_py2_only_sources(info.has_py2_only_sources)
-        self.merge_has_py3_only_sources(info.has_py3_only_sources)
-        self.merge_uses_shared_libraries(info.uses_shared_libraries)
+        self.merge_has_py2_only_sources(getattr(info, "has_py2_only_sources", False))
+        self.merge_has_py3_only_sources(getattr(info, "has_py3_only_sources", False))
+        self.merge_uses_shared_libraries(getattr(info, "uses_shared_libraries", False))
         self.transitive_sources.add(info.transitive_sources)
 
-        # BuiltinPyInfo doesn't have these fields
-        if hasattr(info, "transitive_pyc_files"):
-            self.transitive_implicit_pyc_files.add(info.transitive_implicit_pyc_files)
-            self.transitive_implicit_pyc_source_files.add(info.transitive_implicit_pyc_source_files)
+        # BuiltinPyInfo and @py_interface PyInfo omit these fields.
+        if hasattr(info, "transitive_original_sources"):
             self.transitive_original_sources.add(info.transitive_original_sources)
-            self.transitive_pyc_files.add(info.transitive_pyc_files)
             self.transitive_pyi_files.add(info.transitive_pyi_files)
             self.venv_symlinks.add(info.venv_symlinks)
 
@@ -1031,6 +938,8 @@ def _PyInfoBuilder_merge_target(self, target):
         self.merge(target[PyInfo])
     elif BuiltinPyInfo != None and BuiltinPyInfo in target:
         self.merge(target[BuiltinPyInfo])
+    elif CorePyInfo in target:
+        self.merge(target[CorePyInfo])
     return self
 
 def _PyInfoBuilder_merge_targets(self, targets):
@@ -1062,14 +971,9 @@ def _build_py_info_fields(self, type_checking_info = None):
         imports = self.imports.build(),
         transitive_sources = self.transitive_sources.build(),
         uses_shared_libraries = self._uses_shared_libraries[0],
-        direct_implicit_pyc_files = self.direct_implicit_pyc_files.build(),
         direct_original_sources = self.direct_original_sources.build(),
-        direct_pyc_files = self.direct_pyc_files.build(),
         direct_pyi_files = self.direct_pyi_files.build(),
-        transitive_implicit_pyc_files = self.transitive_implicit_pyc_files.build(),
-        transitive_implicit_pyc_source_files = self.transitive_implicit_pyc_source_files.build(),
         transitive_original_sources = self.transitive_original_sources.build(),
-        transitive_pyc_files = self.transitive_pyc_files.build(),
         transitive_pyi_files = self.transitive_pyi_files.build(),
         type_checking_info = type_checking_info,
         venv_symlinks = venv_symlinks,

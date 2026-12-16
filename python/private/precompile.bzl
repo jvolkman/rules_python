@@ -11,174 +11,240 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Common functions that are specific to Bazel rule implementation"""
+"""Precompile library feature for Python targets."""
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load(":attributes.bzl", "PrecompileAttr", "PrecompileInvalidationModeAttr", "PrecompileSourceRetentionAttr")
-load(":common.bzl", "actions_run", "is_py_source")
-load(":flags.bzl", "CompilationMode", "PrecompileFlag")
+load(
+    "@py_interface//:py_info.bzl",
+    "PyLibraryFeatureInfo",
+    "PyLibraryFeatureResult",
+)
+load(
+    ":attributes.bzl",
+    "PrecompileAttr",
+    "PrecompileInvalidationModeAttr",
+    "PrecompileSourceRetentionAttr",
+)
+load(":common.bzl", "actions_run", "filter_to_py_srcs", "is_py_source")
+load(":common_labels.bzl", "labels")
+load(
+    ":flags.bzl",
+    "CompilationMode",
+    "PrecompileFlag",
+    "PrecompileSourceRetentionFlag",
+)
 load(":py_interpreter_program.bzl", "PyInterpreterProgramInfo")
+load(":py_precompile_info.bzl", "PyPrecompileInfo")
 load(":toolchain_types.bzl", "EXEC_TOOLS_TOOLCHAIN_TYPE", "TARGET_TOOLCHAIN_TYPE")
 
-def maybe_precompile(ctx, srcs):
-    """Computes all the outputs (maybe precompiled) from the input srcs.
+def _effective_source_retention(attr_value, flag_value):
+    if attr_value == PrecompileSourceRetentionAttr.INHERIT:
+        attr_value = flag_value
+    if attr_value not in (
+        PrecompileSourceRetentionAttr.KEEP_SOURCE,
+        PrecompileSourceRetentionAttr.OMIT_SOURCE,
+    ):
+        fail("Unexpected final precompile_source_retention value: {}".format(
+            repr(attr_value),
+        ))
+    return attr_value
 
-    See create_binary_semantics_struct for details about this function.
+def _run_precompile_feature(feature_ctx, data):
+    """Library feature callback that precompiles direct sources to `.pyc`."""
+    precompile_attr = feature_ctx.attrs.get("precompile", PrecompileAttr.INHERIT)
+    source_retention_attr = feature_ctx.attrs.get(
+        "precompile_source_retention",
+        PrecompileSourceRetentionAttr.INHERIT,
+    )
+    invalidation_mode = feature_ctx.attrs.get(
+        "precompile_invalidation_mode",
+        PrecompileInvalidationModeAttr.AUTO,
+    )
+    optimize_level = feature_ctx.attrs.get("precompile_optimize_level", -1)
 
-    Args:
-        ctx: Rule ctx.
-        srcs: List of Files; the inputs to maybe precompile.
-
-    Returns:
-        Struct of precompiling results with fields:
-        * `keep_srcs`: list of File; the input sources that should be included
-          as default outputs.
-        * `pyc_files`: list of File; the precompiled files.
-        * `py_to_pyc_map`: dict of src File input to pyc File output. If a source
-          file wasn't precompiled, it won't be in the dict.
-    """
-
-    # The exec tools toolchain and precompiler are optional. Rather than
-    # fail, just skip precompiling, as its mostly just an optimization.
-    exec_tools_toolchain = ctx.toolchains[EXEC_TOOLS_TOOLCHAIN_TYPE]
-    if exec_tools_toolchain == None or exec_tools_toolchain.exec_tools.precompiler == None:
+    if (data.exec_tools == None or
+        data.exec_tools.precompiler == None or
+        data.target_runtime == None):
+        precompile = PrecompileAttr.DISABLED
+    elif data.precompile_flag == PrecompileFlag.FORCE_ENABLED:
+        precompile = PrecompileAttr.ENABLED
+    elif data.precompile_flag == PrecompileFlag.FORCE_DISABLED:
         precompile = PrecompileAttr.DISABLED
     else:
-        precompile_flag = ctx.attr._precompile_flag[BuildSettingInfo].value
+        precompile = precompile_attr
 
-        if precompile_flag == PrecompileFlag.FORCE_ENABLED:
-            precompile = PrecompileAttr.ENABLED
-        elif precompile_flag == PrecompileFlag.FORCE_DISABLED:
-            precompile = PrecompileAttr.DISABLED
-        else:
-            precompile = ctx.attr.precompile
-
-    # Unless explicitly disabled, we always generate a pyc. This allows
-    # binaries to decide whether to include them or not later.
-    if precompile != PrecompileAttr.DISABLED:
-        should_precompile = True
-    else:
-        should_precompile = False
-
-    source_retention = PrecompileSourceRetentionAttr.get_effective_value(ctx)
+    should_precompile = precompile != PrecompileAttr.DISABLED
+    source_retention = _effective_source_retention(
+        source_retention_attr,
+        data.source_retention_flag,
+    )
     keep_source = (
         not should_precompile or
         source_retention == PrecompileSourceRetentionAttr.KEEP_SOURCE
     )
 
-    result = struct(
-        keep_srcs = [],
-        pyc_files = [],
-        py_to_pyc_map = {},
-    )
-    for src in srcs:
+    pyc_files = []
+    omit_sources = []
+    py_to_pyc_map = {}
+    for src in feature_ctx.direct_sources:
+        pyc = None
         if should_precompile:
-            # NOTE: _precompile() may return None
-            pyc = _precompile(ctx, src, use_pycache = keep_source)
-        else:
-            pyc = None
-
+            pyc = _precompile(
+                feature_ctx,
+                data,
+                src,
+                use_pycache = keep_source,
+                invalidation_mode = invalidation_mode,
+                optimize_level = optimize_level,
+            )
         if pyc:
-            result.pyc_files.append(pyc)
-            result.py_to_pyc_map[src] = pyc
+            pyc_files.append(pyc)
+            py_to_pyc_map[src] = pyc
+        if not keep_source and pyc:
+            omit_sources.append(src)
 
-        if keep_source or not pyc:
-            result.keep_srcs.append(src)
+    if feature_ctx.kind == "library":
+        is_required = (
+            precompile_attr == PrecompileAttr.ENABLED or
+            data.precompile_flag == PrecompileFlag.FORCE_ENABLED
+        )
+    else:
+        is_required = precompile_attr == PrecompileAttr.ENABLED
 
-    return result
+    required_pyc_files = pyc_files if is_required else []
+    implicit_pyc_files = [] if is_required else pyc_files
+    implicit_pyc_source_files = filter_to_py_srcs(feature_ctx.direct_sources)
 
-def _precompile(ctx, src, *, use_pycache):
-    """Compile a py file to pyc.
+    dep_infos = [
+        dep[PyPrecompileInfo]
+        for dep in feature_ctx.deps
+        if PyPrecompileInfo in dep
+    ]
+    precompile_info = PyPrecompileInfo(
+        direct_pyc_files = depset(required_pyc_files),
+        transitive_pyc_files = depset(
+            direct = required_pyc_files,
+            transitive = [info.transitive_pyc_files for info in dep_infos],
+        ),
+        direct_implicit_pyc_files = depset(implicit_pyc_files),
+        transitive_implicit_pyc_files = depset(
+            direct = implicit_pyc_files,
+            transitive = [info.transitive_implicit_pyc_files for info in dep_infos],
+        ),
+        transitive_implicit_pyc_source_files = depset(
+            direct = implicit_pyc_source_files,
+            transitive = [
+                info.transitive_implicit_pyc_source_files
+                for info in dep_infos
+            ],
+        ),
+        direct_py_to_pyc = py_to_pyc_map,
+    )
 
-    Args:
-        ctx: rule context.
-        src: File object to compile
-        use_pycache: bool. True if the output should be within the `__pycache__`
-            sub-directory. False if it should be alongside the original source
-            file.
+    return PyLibraryFeatureResult(
+        default_outputs = depset(required_pyc_files),
+        omit_sources = omit_sources,
+        providers = [precompile_info],
+    )
 
-    Returns:
-        File of the generated pyc file, or None if the source file was skipped.
-    """
-
-    # Generating a file in another package is an error, so we have to skip
-    # such cases.
-    if ctx.label.package != src.owner.package:
+def _precompile(
+        feature_ctx,
+        data,
+        src,
+        *,
+        use_pycache,
+        invalidation_mode,
+        optimize_level):
+    """Compile a single `.py` file to `.pyc`."""
+    if feature_ctx.label.package != src.owner.package:
+        return None
+    if src.is_directory or not is_py_source(src):
         return None
 
-    if src.is_directory:
-        return None
-
-    if not is_py_source(src):
-        return None
-
-    exec_tools_info = ctx.toolchains[EXEC_TOOLS_TOOLCHAIN_TYPE].exec_tools
-    target_toolchain = ctx.toolchains[TARGET_TOOLCHAIN_TYPE].py3_runtime
-
-    precompiler = exec_tools_info.precompiler
-    if PyInterpreterProgramInfo not in precompiler and not precompiler[DefaultInfo].files_to_run:
+    precompiler = data.exec_tools.precompiler
+    if (PyInterpreterProgramInfo not in precompiler and
+        not precompiler[DefaultInfo].files_to_run):
         fail(("Unrecognized precompiler: target '{}' does not provide " +
               "PyInterpreterProgramInfo nor appears to be executable").format(
             precompiler,
         ))
 
+    target_runtime = data.target_runtime
     stem = src.basename[:-(len(src.extension) + 1)]
     if use_pycache:
-        if not hasattr(target_toolchain, "pyc_tag") or not target_toolchain.pyc_tag:
-            # This is likely one of two situations:
-            # 1. The pyc_tag attribute is missing because it's the Bazel-builtin
-            #    PyRuntimeInfo object.
-            # 2. It's a "runtime toolchain", i.e. the autodetecting toolchain,
-            #    or some equivalent toolchain that can't assume to know the
-            #    runtime Python version at build time.
-            # Instead of failing, just don't generate any pyc.
+        if not hasattr(target_runtime, "pyc_tag") or not target_runtime.pyc_tag:
             return None
         pyc_path = "__pycache__/{stem}.{tag}.pyc".format(
             stem = stem,
-            tag = target_toolchain.pyc_tag,
+            tag = target_runtime.pyc_tag,
         )
     else:
         pyc_path = "{}.pyc".format(stem)
 
-    pyc = ctx.actions.declare_file(pyc_path, sibling = src)
+    pyc = feature_ctx.actions.declare_file(pyc_path, sibling = src)
 
-    invalidation_mode = ctx.attr.precompile_invalidation_mode
     if invalidation_mode == PrecompileInvalidationModeAttr.AUTO:
-        if ctx.var.get("COMPILATION_MODE") == CompilationMode.OPT:
+        if feature_ctx.compilation_mode == CompilationMode.OPT:
             invalidation_mode = PrecompileInvalidationModeAttr.UNCHECKED_HASH
         else:
             invalidation_mode = PrecompileInvalidationModeAttr.CHECKED_HASH
 
-    # These args are passed for every precompilation request, e.g. as part of
-    # a request to a worker process.
-    precompile_request_args = ctx.actions.args()
-
-    # Always use param files so that it can be run as a persistent worker
+    precompile_request_args = feature_ctx.actions.args()
     precompile_request_args.use_param_file("@%s", use_always = True)
     precompile_request_args.set_param_file_format("multiline")
-
     precompile_request_args.add("--invalidation_mode", invalidation_mode)
     precompile_request_args.add("--src", src)
-
-    # NOTE: src.short_path is used because src.path contains the platform and
-    # build-specific hash portions of the path, which we don't want in the
-    # pyc data. Note, however, for remote-remote files, short_path will
-    # have the repo name, which is likely to contain extraneous info.
     precompile_request_args.add("--src_name", src.short_path)
     precompile_request_args.add("--pyc", pyc)
-    precompile_request_args.add("--optimize", str(ctx.attr.precompile_optimize_level))
+    precompile_request_args.add("--optimize", str(optimize_level))
 
-    version_info = target_toolchain.interpreter_version_info
+    version_info = target_runtime.interpreter_version_info
     python_version = "{}.{}".format(version_info.major, version_info.minor)
     precompile_request_args.add("--python_version", python_version)
 
     actions_run(
-        ctx,
+        feature_ctx,
         executable = precompiler,
         arguments = [precompile_request_args],
         inputs = [src],
         outputs = [pyc],
+        exec_tools = data.exec_tools,
+        toolchain = feature_ctx.toolchain_type,
         mnemonic = "PyCompile",
         progress_message = "Python precompiling %{input} into %{output}",
     )
     return pyc
+
+def _precompile_feature_impl(ctx):
+    exec_tools_tc = ctx.toolchains[EXEC_TOOLS_TOOLCHAIN_TYPE]
+    target_tc = ctx.toolchains[TARGET_TOOLCHAIN_TYPE]
+    return [PyLibraryFeatureInfo(
+        name = "rules_python:precompile",
+        implementation = _run_precompile_feature,
+        data = struct(
+            exec_tools = exec_tools_tc.exec_tools if exec_tools_tc != None else None,
+            precompile_flag = ctx.attr._precompile_flag[BuildSettingInfo].value,
+            source_retention_flag = PrecompileSourceRetentionFlag.get_effective_value(ctx),
+            target_runtime = target_tc.py3_runtime if target_tc != None else None,
+        ),
+    )]
+
+precompile_feature = rule(
+    doc = "Library feature that precompiles Python sources into .pyc files.",
+    implementation = _precompile_feature_impl,
+    attrs = {
+        "_precompile_flag": attr.label(
+            default = labels.PRECOMPILE,
+            providers = [BuildSettingInfo],
+        ),
+        "_precompile_source_retention_flag": attr.label(
+            default = labels.PRECOMPILE_SOURCE_RETENTION,
+            providers = [BuildSettingInfo],
+        ),
+    },
+    provides = [PyLibraryFeatureInfo],
+    toolchains = [
+        config_common.toolchain_type(TARGET_TOOLCHAIN_TYPE, mandatory = False),
+        config_common.toolchain_type(EXEC_TOOLS_TOOLCHAIN_TYPE, mandatory = False),
+    ],
+)
